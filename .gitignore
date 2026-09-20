@@ -14,3 +14,9 @@ config.json
 *-architecture.md
 *-design.md
 DARWIN_DESIGN.md
+
+# Spesifik mimari raporlar
+aider-architecture.md
+claude-architecture.md
+codex-architecture.md
+hermes-architecture.md
