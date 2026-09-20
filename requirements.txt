@@ -1,0 +1,5 @@
+# Darwin - bağımlılıklar
+# Core motor sadece Python standart kütüphanesini kullanır (urllib, json, dataclasses).
+# Aşağıdakiler yalnızca GUI arayüzü için gereklidir.
+
+customtkinter>=5.2.0
