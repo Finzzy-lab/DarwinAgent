@@ -9,3 +9,8 @@ env/
 config.json
 *.log
 .DS_Store
+
+# Mimari rapor dosyaları ve dokümanlar
+*-architecture.md
+*-design.md
+DARWIN_DESIGN.md
