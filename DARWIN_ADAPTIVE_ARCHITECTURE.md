@@ -54,6 +54,14 @@ CLI komutları:
 - `:evaluations`: görev başarı metriklerini gösterir.
 - `:experiments`: strateji deneylerini gösterir.
 
+## Dış entegrasyon ve ölçüm
+
+`DarwinSDK`, CLI olmadan CI veya başka bir uygulamadan `analyze`, `run`, `profile`
+ve `metrics` çağrılarını sağlar. `MCPBridge`, ToolRegistry'nin mevcut onay ve
+path politikalarını koruyarak MCP-style `tools/list` ve `tools/call` işlemlerini
+uygular. `BenchmarkRunner`, model veya provider değişikliklerini aynı görev
+setinde karşılaştırmak için kullanılabilir.
+
 Bu yaklaşım Darwin'ın kullanıcıya uyum sağlamasını mümkün kılar; ancak prompt
 injection, yanlış çıkarım veya tek seferlik davranışların kalıcı kurala
 dönüşmesini engeller.

@@ -187,6 +187,10 @@ class TaskPlanStore:
             steps.append(PlanStep("isolate", "Paralel görev için Git worktree oluştur", tool="create_worktree"))
         if "remove_worktree" in selected:
             steps.append(PlanStep("cleanup-worktree", "İş bitince izole worktree'yi temizle", tool="remove_worktree"))
+        if "create_branch" in selected:
+            steps.append(PlanStep("branch", "Yerel Git branch'i oluştur", tool="create_branch"))
+        if "commit_changes" in selected:
+            steps.append(PlanStep("commit", "Değişiklikleri yerel commit olarak kaydet", tool="commit_changes"))
         if not steps:
             steps.append(PlanStep("answer", "İsteği yanıtla"))
         return TaskPlan(str(uuid4()), session_id, str(request)[:4000], steps)

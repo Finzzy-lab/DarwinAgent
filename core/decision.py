@@ -50,6 +50,7 @@ class DecisionEngine:
         has_file_search = bool(re.search(r"ara|bul|grep|find|search|içinde.*bak|eşleş", text))
         has_browser = bool(re.search(r"tarayıcı|browser|web sitesi|siteye gir|sayfayı aç|browse", text))
         has_parallel = bool(re.search(r"worktree|paralel|izole görev|ayrı branch|ayrı dal", text))
+        has_git_workflow = bool(re.search(r"branch|commit|pull request|pr |github|git kaydet", text))
         multi_step = bool(re.search(r"ve sonra|ardından|sonra|hem .* hem|and then|after that", text))
 
         if has_file or has_write or has_terminal:
@@ -76,6 +77,9 @@ class DecisionEngine:
         if has_parallel:
             tools.extend(("create_worktree", "remove_worktree"))
             reasons.append("izole/paralel Git çalışma alanı istendi")
+        if has_git_workflow:
+            tools.extend(("create_branch", "commit_changes"))
+            reasons.append("yerel Git teslim akışı tespit edildi")
 
         complexity = 15
         complexity += 25 if has_file else 0

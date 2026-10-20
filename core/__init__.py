@@ -23,5 +23,10 @@ from .user_profile import Preference, UserProfile
 from .learning import LearningEngine
 from .experiments import StrategyExperiment, ExperimentStore
 from .worktrees import WorktreeManager
+from .sdk import DarwinSDK, RunResult
+from .benchmark import BenchmarkCase, BenchmarkResult, BenchmarkRunner
+from .mcp import MCPBridge
+from .background import BackgroundTask, BackgroundTaskManager
+from .git_workflow import GitWorkflow
 
-__all__ = ["Agent", "Settings", "SkillMetadata", "SkillProfile", "SkillRegistry", "Decision", "DecisionEngine", "LocalMemoryStore", "AgentEvent", "EventSink", "Provider", "OpenAICompatibleProvider", "create_provider", "ApiEntry", "PublicApiCatalog", "AuthorizationError", "SectionAuthorizer", "BrowserUseRunner", "ModelRoute", "ModelRouter", "PlanStep", "TaskPlan", "TaskPlanStore", "CheckpointInfo", "CheckpointStore", "CodeIndex", "Symbol", "SessionStore", "DarwinRuntime", "Preference", "UserProfile", "LearningEngine", "StrategyExperiment", "ExperimentStore", "WorktreeManager"]
+__all__ = ["Agent", "Settings", "SkillMetadata", "SkillProfile", "SkillRegistry", "Decision", "DecisionEngine", "LocalMemoryStore", "AgentEvent", "EventSink", "Provider", "OpenAICompatibleProvider", "create_provider", "ApiEntry", "PublicApiCatalog", "AuthorizationError", "SectionAuthorizer", "BrowserUseRunner", "ModelRoute", "ModelRouter", "PlanStep", "TaskPlan", "TaskPlanStore", "CheckpointInfo", "CheckpointStore", "CodeIndex", "Symbol", "SessionStore", "DarwinRuntime", "Preference", "UserProfile", "LearningEngine", "StrategyExperiment", "ExperimentStore", "WorktreeManager", "DarwinSDK", "RunResult", "BenchmarkCase", "BenchmarkResult", "BenchmarkRunner", "MCPBridge", "BackgroundTask", "BackgroundTaskManager", "GitWorkflow"]

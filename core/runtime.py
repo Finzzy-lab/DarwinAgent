@@ -23,6 +23,7 @@ from .user_profile import UserProfile
 from .learning import LearningEngine
 from .evaluation import EvaluationStore
 from .experiments import ExperimentStore
+from .background import BackgroundTaskManager
 
 
 class DarwinRuntime:
@@ -41,6 +42,7 @@ class DarwinRuntime:
         self.learning = LearningEngine(self.profile, settings.workspace)
         self.evaluations = EvaluationStore(settings.workspace / ".darwin" / "evaluations")
         self.experiments = ExperimentStore(settings.workspace / ".darwin" / "experiments")
+        self.background = BackgroundTaskManager()
         catalog_path = settings.api_catalog_path or Path(__file__).resolve().parents[2] / "Github" / "public-apis" / "README.md"
         self.api_catalog = PublicApiCatalog(catalog_path)
         self.api_catalog.load()

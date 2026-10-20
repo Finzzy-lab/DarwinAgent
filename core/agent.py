@@ -242,7 +242,9 @@ class Agent:
         self.session_id = str(data["session_id"])
         self.contents = list(data.get("contents", []))[-self.max_history_messages :]
         self.last_decision = None
-        self.current_plan = self.plan_store.load() if self.plan_store else None
+        saved_plan_id = str(data.get("plan_id", "")).strip()
+        loaded_plan = self.plan_store.load() if self.plan_store else None
+        self.current_plan = loaded_plan if loaded_plan and (not saved_plan_id or loaded_plan.id == saved_plan_id) else None
         saved_model = str(data.get("model", "")).strip()
         if saved_model:
             self.model = saved_model

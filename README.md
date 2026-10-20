@@ -1,4 +1,4 @@
-# Darwin v0.5.14
+# Darwin v0.5.15
 
 Kodlama odaklı, model sağlayıcısından bağımsız kişisel AI agent.
 
@@ -30,6 +30,9 @@ seçip sonucu agent loop'a geri verir.
 `git_status` ve `git_diff` araçları yerel depo durumunu ağ erişimi olmadan inceler.
 Gemini ve OpenAI-uyumlu yanıtlar desteklenen endpoint'te streaming olarak CLI'a aktarılır;
 terminal komutları timeout ve process-group iptaliyle sınırlandırılır.
+Headless kullanım için `core.sdk.DarwinSDK`, araç entegrasyonu için transport-neutral
+`core.mcp.MCPBridge`, kalite karşılaştırması için `core.benchmark.BenchmarkRunner`
+bulunur. Paralel işler Git worktree izolasyonu kullanabilir.
 Session kayıtları yerelde tutulur; `:sessions` ile listelenir ve `:resume <id>`
 ile sürdürülebilir.
 Paralel veya uzun süren görevler için karar kapsamına alınan Git worktree

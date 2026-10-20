@@ -18,6 +18,7 @@ from .browser import BrowserUseRunner
 from .checkpoints import CheckpointStore
 from .code_index import CodeIndex
 from .worktrees import WorktreeManager
+from .git_workflow import GitWorkflow
 
 
 Approval = Callable[[str], bool]
@@ -106,6 +107,7 @@ class ToolRegistry:
         self.checkpoints = CheckpointStore(self.workspace)
         self.code_index = CodeIndex(self.workspace)
         self.worktrees = WorktreeManager(self.workspace)
+        self.git_workflow = GitWorkflow(self.workspace)
         self._last_checkpoint: str | None = None
         self._tools: dict[str, Tool] = {}
         self._session_approvals: dict[tuple[str, str], bool] = {}
@@ -285,6 +287,16 @@ class ToolRegistry:
             {"type": "object", "properties": {"name": {"type": "string"}, "delete_branch": {"type": "boolean"}}, "required": ["name"]},
             self.remove_worktree,
         ))
+        self.register(Tool(
+            "create_branch", "Yerel Git branch'i oluşturur; ağ erişimi kullanmaz.",
+            {"type": "object", "properties": {"name": {"type": "string"}, "start_point": {"type": "string"}}, "required": ["name"]},
+            self.create_branch,
+        ))
+        self.register(Tool(
+            "commit_changes", "Seçilen yerel değişiklikleri Git commit'i olarak kaydeder; push yapmaz.",
+            {"type": "object", "properties": {"message": {"type": "string"}, "paths": {"type": "array", "items": {"type": "string"}}}, "required": ["message"]},
+            self.commit_changes,
+        ))
         if self.browser_runner:
             self.register(Tool(
                 "browser_task",
@@ -324,6 +336,12 @@ class ToolRegistry:
 
     def remove_worktree(self, name: str, delete_branch: bool = False) -> str:
         return self.worktrees.remove(name, delete_branch)
+
+    def create_branch(self, name: str, start_point: str = "HEAD") -> str:
+        return self.git_workflow.create_branch(name, start_point)
+
+    def commit_changes(self, message: str, paths: list[str] | None = None) -> str:
+        return self.git_workflow.commit(message, paths)
 
     def read_file(self, path: str) -> str:
         target = self._path(path)
@@ -518,7 +536,7 @@ class ToolRegistry:
             if not shutil.which("bwrap"):
                 raise RuntimeError("Terminal sandboxı için bwrap bulunamadı; komut çalıştırılmadı.")
             sandbox_command = [
-                "bwrap", "--die-with-parent", "--new-session",
+                "bwrap", "--die-with-parent", "--new-session", "--unshare-net",
                 "--ro-bind", "/usr", "/usr",
                 "--ro-bind", "/bin", "/bin",
                 "--ro-bind", "/sbin", "/sbin",
