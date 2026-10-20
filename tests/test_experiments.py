@@ -16,6 +16,7 @@ class ExperimentTests(unittest.TestCase):
                 store.observe(item.id, score)
             promoted = store.promote(item.id)
             self.assertEqual(promoted.status, "promoted")
+            self.assertIn("test-first", store.context())
             self.assertEqual(store.rollback(item.id).status, "rolled_back")
 
 

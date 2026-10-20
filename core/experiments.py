@@ -109,6 +109,15 @@ class ExperimentStore:
     def list(self) -> list[dict]:
         return [asdict(item) for item in sorted(self._items.values(), key=lambda item: item.updated_at, reverse=True)]
 
+    def context(self, limit: int = 10) -> str:
+        active = [item for item in self._items.values() if item.status == "promoted"]
+        active.sort(key=lambda item: (-item.score, -item.evidence, item.updated_at))
+        if not active:
+            return ""
+        lines = ["Darwin tarafından doğrulanmış stratejiler (referans):"]
+        lines.extend(f"- {item.name}: {item.strategy} [score={item.score:.2f}, evidence={item.evidence}]" for item in active[:limit])
+        return "\n".join(lines)
+
     def _get(self, experiment_id: str) -> StrategyExperiment:
         item = self._items.get(str(experiment_id))
         if not item:

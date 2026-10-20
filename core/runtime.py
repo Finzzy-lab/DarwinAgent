@@ -80,6 +80,7 @@ class DarwinRuntime:
             self.profile,
             self.learning,
             self.evaluations,
+            self.experiments,
         )
 
     def set_model(self, model: str) -> None:
