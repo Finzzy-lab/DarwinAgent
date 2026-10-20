@@ -157,3 +157,12 @@ oluşan çöküşü gidermektir:
 - MCP stdio giriş noktası `ui/mcp.py` altında korundu
 - `Shell` komut metodlarının yanlış sınıfa girintilenmesi düzeltildi
 - CLI hedefli kontroller doğrulandı; tam test paketi bu sürümde çalıştırılmadı
+
+### v0.6.8 — Kurulu CLI launcher giriş noktasının yenilenmesi
+
+Ana tema, eski kurulumlardan kalan `cli.main` launcher referansının güncel
+`ui.cli` giriş noktasıyla uyumlu hale getirilmesidir:
+
+- paket sürümü ve CLI/MCP metadata `0.6.8`e yükseltildi
+- editable kurulum, güncel `ui.cli:main` console script’ini yeniden üretecek şekilde yenilendi
+- `darwin` komutunun eski `cli` paketini araması giderildi
