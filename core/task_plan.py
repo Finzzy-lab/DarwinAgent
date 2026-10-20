@@ -183,6 +183,8 @@ class TaskPlanStore:
             steps.append(PlanStep("verify", "Test veya doğrulama komutlarını çalıştır", tool="run_terminal"))
         if "browser_task" in selected:
             steps.append(PlanStep("browser", "İzin verilen web görevini yürüt", tool="browser_task"))
+        if "create_graph" in selected:
+            steps.append(PlanStep("graphy", "Graphy grafiğini oluştur", tool="create_graph"))
         if "create_worktree" in selected:
             steps.append(PlanStep("isolate", "Paralel görev için Git worktree oluştur", tool="create_worktree"))
         if "remove_worktree" in selected:

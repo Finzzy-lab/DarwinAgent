@@ -9,17 +9,84 @@ from __future__ import annotations
 
 import asyncio
 import importlib
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, unquote_plus, urlparse
+
+from .events import AgentEvent, EventSink
 
 
 class BrowserUseRunner:
-    def __init__(self, model: str, api_key: str, allowed_domains: tuple[str, ...] = (), max_steps: int = 20, provider: str = "gemini", base_url: str | None = None) -> None:
+    def __init__(self, model: str, api_key: str, allowed_domains: tuple[str, ...] = (), max_steps: int = 20, provider: str = "gemini", base_url: str | None = None, event_sink: EventSink | None = None) -> None:
         self.model = model
         self.api_key = api_key
         self.allowed_domains = tuple(self._normalise_domain(domain) for domain in allowed_domains if domain.strip())
         self.max_steps = max(1, min(int(max_steps), 100))
         self.provider = provider
         self.base_url = base_url
+        self.event_sink = event_sink
+
+    def _emit(self, kind: str, data: dict[str, object]) -> None:
+        if self.event_sink:
+            self.event_sink(AgentEvent(kind, data))
+
+    def _bridge_events(self, session: object) -> None:
+        """Forward browser-use lifecycle events without coupling core to bubus."""
+        event_bus = getattr(session, "event_bus", None)
+        if event_bus is None or not self.event_sink:
+            return
+
+        def on_event(event: object) -> None:
+            name = type(event).__name__
+            payload: dict[str, object] = {}
+            dump = getattr(event, "model_dump", None)
+            if callable(dump):
+                try:
+                    payload = dump(mode="json")
+                except Exception:  # pragma: no cover - third-party event edge case
+                    payload = {}
+            if name in {"NavigationStartedEvent", "NavigationCompleteEvent"}:
+                url = str(payload.get("url", ""))
+                self._emit("browser_navigation", {
+                    "phase": "started" if name == "NavigationStartedEvent" else "completed",
+                    "url": url,
+                    "status": payload.get("status"),
+                    "error": payload.get("error_message"),
+                })
+                host = urlparse(url).netloc.lower()
+                if host in {"www.google.com", "www.bing.com", "duckduckgo.com"}:
+                    query = parse_qs(urlparse(url).query).get("q", [""])[0]
+                    self._emit("browser_search", {"url": url, "engine": host.removeprefix("www."), "query": unquote_plus(query)})
+                    self._emit("web_sources", {"sources": [{
+                        "title": f"{host.removeprefix('www.').title()} araması: {unquote_plus(query)}",
+                        "url": url,
+                    }]})
+            elif name in {"TabCreatedEvent", "TabClosedEvent", "AgentFocusChangedEvent"}:
+                self._emit("browser_tab", {"event": name.removesuffix("Event"), **payload})
+            elif name in {"BrowserStartEvent", "BrowserConnectedEvent", "BrowserStoppedEvent", "BrowserErrorEvent"}:
+                self._emit("browser_lifecycle", {"event": name.removesuffix("Event"), **payload})
+
+        try:
+            event_bus.on("*", on_event)
+        except (AttributeError, TypeError):
+            # Older browser-use releases may not expose wildcard subscriptions.
+            return
+
+    def _emit_history_sources(self, result: object) -> None:
+        history = getattr(result, "history", None)
+        if not isinstance(history, list):
+            return
+        sources: list[dict[str, str]] = []
+        seen: set[str] = set()
+        for item in history:
+            state = getattr(item, "state", None)
+            url = str(getattr(state, "url", ""))
+            title = str(getattr(state, "title", "") or url)
+            parsed = urlparse(url)
+            if parsed.scheme not in {"http", "https"} or not parsed.netloc or url in seen:
+                continue
+            seen.add(url)
+            sources.append({"title": title[:200], "url": url})
+        if sources:
+            self._emit("web_sources", {"sources": sources[-30:]})
 
     def run(self, task: str, allowed_domains: list[str] | None = None) -> str:
         task = str(task).strip()
@@ -62,6 +129,7 @@ class BrowserUseRunner:
         if BrowserProfile and BrowserSession:
             session = BrowserSession(browser_profile=BrowserProfile(allowed_domains=list(requested)))
             kwargs["browser_session"] = session
+            self._bridge_events(session)
         agent = Agent(**kwargs)
         session = kwargs.get("browser_session")
 
@@ -75,7 +143,16 @@ class BrowserUseRunner:
                     except Exception:
                         pass
 
-        return str(asyncio.run(execute()))[-20_000:]
+        self._emit("browser_started", {"task": task, "domains": list(requested)})
+        try:
+            raw_result = asyncio.run(execute())
+            self._emit_history_sources(raw_result)
+            result = str(raw_result)[-20_000:]
+            self._emit("browser_finished", {"task": task, "result_preview": result[-1000:]})
+            return result
+        except Exception as exc:
+            self._emit("browser_finished", {"task": task, "error": str(exc)})
+            raise
 
     @staticmethod
     def _normalise_domain(value: str) -> str:

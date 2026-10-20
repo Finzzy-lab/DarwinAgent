@@ -316,11 +316,39 @@ class ToolRegistry:
                 },
                 self.browser_task,
             ))
+        self.register(Tool(
+            "create_graph",
+            "Web UI içinde gösterilecek Graphy grafiği oluşturur; düğüm ve bağlantıları yapılandırılmış artifact olarak döndürür.",
+            {
+                "type": "object",
+                "properties": {
+                    "title": {"type": "string"},
+                    "nodes": {"type": "array", "items": {"type": "object"}},
+                    "edges": {"type": "array", "items": {"type": "object"}},
+                },
+                "required": ["nodes", "edges"],
+            },
+            self.create_graph, requires_approval=False,
+        ))
 
     def browser_task(self, task: str, allowed_domains: list[str] | None = None) -> str:
         if not self.browser_runner:
             raise RuntimeError("Browser-use entegrasyonu etkin değil.")
         return self.browser_runner.run(task, allowed_domains)
+
+    def create_graph(self, nodes: list[dict[str, Any]], edges: list[dict[str, Any]], title: str = "Darwin Graphy") -> dict[str, Any]:
+        if len(nodes) > 500 or len(edges) > 1000:
+            raise ValueError("Graphy grafiği en fazla 500 düğüm ve 1000 bağlantı içerebilir.")
+        clean_nodes = [{"id": str(item.get("id", index)), "label": str(item.get("label", item.get("id", index))), **{
+            key: value for key, value in item.items() if key in {"group", "description", "color"}
+        }} for index, item in enumerate(nodes)]
+        known = {item["id"] for item in clean_nodes}
+        clean_edges = [{"source": str(item.get("source", "")), "target": str(item.get("target", "")), **{
+            key: value for key, value in item.items() if key in {"label", "weight", "directed"}
+        }} for item in edges]
+        if any(edge["source"] not in known or edge["target"] not in known for edge in clean_edges):
+            raise ValueError("Graphy bağlantıları mevcut düğümlerin id değerlerini kullanmalıdır.")
+        return {"artifact": {"type": "graph", "title": str(title)[:200], "data": {"nodes": clean_nodes, "edges": clean_edges}}}
 
     def create_checkpoint(self, label: str = "agent değişikliği öncesi", paths: list[str] | None = None) -> str:
         selected = [self._path(item) for item in (paths or [])]

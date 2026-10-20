@@ -166,3 +166,14 @@ Ana tema, eski kurulumlardan kalan `cli.main` launcher referansının güncel
 - paket sürümü ve CLI/MCP metadata `0.6.8`e yükseltildi
 - editable kurulum, güncel `ui.cli:main` console script’ini yeniden üretecek şekilde yenilendi
 - `darwin` komutunun eski `cli` paketini araması giderildi
+
+### v0.6.9 — Browser-use event köprüsü ve Graphy Web UI artifact'ları
+
+Ana tema, browser-use işlemlerini session Web UI'de görünür hale getirmek ve
+agent'ın oluşturduğu graph verisini Graphy görünümünde sunmaktır:
+
+- browser-use yaşam döngüsü, navigasyon, arama ve sekme eventleri Darwin EventBus'a aktarılır
+- Web UI browser aktivitesi ve arama kaynakları için canlı kartlar gösterir
+- `create_graph` aracı yapılandırılmış Graphy artifact üretir
+- Graphy düğüm ve bağlantıları Web UI içinde SVG olarak çizilir
+- sürüm metadata'sı `0.6.9`a yükseltildi

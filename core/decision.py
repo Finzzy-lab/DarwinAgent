@@ -49,6 +49,7 @@ class DecisionEngine:
         has_research = bool(re.search(r"araştır|güncel|web|internet|search|research", text))
         has_file_search = bool(re.search(r"ara|bul|grep|find|search|içinde.*bak|eşleş", text))
         has_browser = bool(re.search(r"tarayıcı|browser|web sitesi|siteye gir|sayfayı aç|browse", text))
+        has_graph = bool(re.search(r"graphy|grafik|graph|diyagram|ilişki ağı|network graph|visualize|görselleştir", text))
         has_parallel = bool(re.search(r"worktree|paralel|izole görev|ayrı branch|ayrı dal", text))
         has_git_workflow = bool(re.search(r"branch|commit|pull request|pr |github|git kaydet", text))
         has_pull_request = bool(re.search(r"pull request|pr aç|github.*pr|merge request", text))
@@ -75,6 +76,9 @@ class DecisionEngine:
         if has_browser:
             tools.append("browser_task")
             reasons.append("etkileşimli tarayıcı görevi tespit edildi")
+        if has_graph:
+            tools.append("create_graph")
+            reasons.append("Graphy görselleştirmesi istendi")
         if has_parallel:
             tools.extend(("create_worktree", "remove_worktree"))
             reasons.append("izole/paralel Git çalışma alanı istendi")
@@ -91,6 +95,7 @@ class DecisionEngine:
         complexity += 20 if has_terminal else 0
         complexity += 15 if multi_step else 0
         complexity += 20 if has_browser else 0
+        complexity += 15 if has_graph else 0
         complexity = min(complexity, 100)
 
         if has_write and has_terminal:

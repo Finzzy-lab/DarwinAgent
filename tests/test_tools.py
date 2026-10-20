@@ -228,6 +228,16 @@ class PermissionPolicyTests(unittest.TestCase):
                 ("write_file", "edit_file", "run_terminal", "run_tests", "rollback_checkpoint", "create_worktree", "remove_worktree", "create_branch", "commit_changes", "create_pull_request", "browser_task"),
             )
 
+    def test_create_graph_returns_validated_artifact(self):
+        with tempfile.TemporaryDirectory() as directory:
+            registry = ToolRegistry(Path(directory), lambda _: True)
+            result = registry.execute(
+                "create_graph",
+                {"title": "İlişkiler", "nodes": [{"id": "a", "label": "A"}, {"id": "b", "label": "B"}], "edges": [{"source": "a", "target": "b"}]},
+            )
+            self.assertEqual(result["result"]["artifact"]["type"], "graph")
+            self.assertEqual(len(result["result"]["artifact"]["data"]["edges"]), 1)
+
     def test_starting_new_session_discards_old_ticket(self):
         with tempfile.TemporaryDirectory() as directory:
             authorizer = SectionAuthorizer("a sufficiently long local secret")

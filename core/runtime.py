@@ -56,6 +56,7 @@ class DarwinRuntime:
                 settings.browser_max_steps,
                 settings.provider,
                 settings.provider_base_url,
+                event_sink,
             )
             if settings.browser_use else None
         )

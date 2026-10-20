@@ -52,6 +52,29 @@ class BrowserUseRunnerTests(unittest.TestCase):
             self.assertEqual(runner.run("search", ["example.com"]), "browser result")
         self.assertTrue(state["killed"])
 
+    def test_bridges_browser_navigation_to_darwin_events(self):
+        received = []
+
+        class FakeBus:
+            def on(self, pattern, handler):
+                self.handler = handler
+
+        class FakeSession:
+            def __init__(self):
+                self.event_bus = FakeBus()
+
+        class NavigationCompleteEvent:
+            def model_dump(self, mode="json"):
+                return {"url": "https://www.google.com/search?q=darwin", "status": 200}
+
+        runner = BrowserUseRunner("model", "key", ("www.google.com",), event_sink=received.append)
+        session = FakeSession()
+        runner._bridge_events(session)
+        session.event_bus.handler(NavigationCompleteEvent())
+        self.assertEqual(received[0].kind, "browser_navigation")
+        self.assertEqual(received[1].kind, "browser_search")
+        self.assertEqual(received[2].kind, "web_sources")
+
 
 if __name__ == "__main__":
     unittest.main()
