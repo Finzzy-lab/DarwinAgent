@@ -15,9 +15,11 @@ from prompt_toolkit.shortcuts import choice
 
 try:
     from rich.console import Console
+    from rich.live import Live
     from rich.markdown import Markdown
     from rich.panel import Panel
     from rich.table import Table
+    from rich.text import Text
 except ImportError:  # pragma: no cover - dependency is declared in pyproject
     Console = None
 
@@ -34,6 +36,37 @@ from core.doctor import run_doctor
 
 
 console = Console() if Console else None
+_active_live = None
+_live_text = ""
+_live_status = "Darwin düşünüyor..."
+_live_final = False
+
+
+def _live_render():
+    """Build the compact live response view used while a task is running."""
+    if _live_final:
+        body = Markdown(_live_text or "_(Boş yanıt)_")
+        title = "[bold bright_cyan]Darwin · yanıt[/bold bright_cyan]"
+    else:
+        body = Text(_live_text or _live_status, style="white" if _live_text else "dim")
+        title = "[bold bright_cyan]Darwin · canlı çalışma[/bold bright_cyan]"
+    return Panel(
+        body,
+        title=title,
+        subtitle=f"[dim]{_live_status}[/dim]",
+        border_style="bright_cyan",
+        padding=(1, 2),
+    )
+
+
+def _update_live(*, status: str | None = None, text: str | None = None) -> None:
+    global _live_status, _live_text
+    if status is not None:
+        _live_status = status
+    if text:
+        _live_text += text
+    if _active_live is not None:
+        _active_live.update(_live_render(), refresh=True)
 
 
 def render(message: str) -> None:
@@ -96,9 +129,8 @@ def approve(summary: str) -> bool:
 def show_event(event: AgentEvent) -> None:
     """Render only compact progress markers; tool output stays in the model loop."""
     if event.kind == "assistant_delta":
-        # Rich renders the final answer in a panel after the agent returns.
-        # Printing deltas here as well would show every streamed response twice.
         if console:
+            _update_live(text=str(event.data.get("text", "")))
             return
         text = str(event.data.get("text", ""))
         if text:
@@ -106,26 +138,48 @@ def show_event(event: AgentEvent) -> None:
             sys.stdout.flush()
     elif event.kind == "decision":
         tools = ",".join(event.data.get("selected_tools", ())) or "none"
+        if _active_live is not None:
+            _update_live(status=f"Karar verildi · {event.data.get('task_type', 'general')} · araç: {tools}")
+            return
         render(
             f"[dim]⚙ karar: {event.data.get('task_type', 'general')} · "
             f"risk={event.data.get('risk_level', 'low')} · araç={tools}[/dim]"
         )
     elif event.kind == "step":
+        if _active_live is not None:
+            _update_live(status=f"Agent turu {event.data.get('step', '?')}/{event.data.get('max_steps', '?')}")
+            return
         render(f"[dim]· agent turu {event.data.get('step', '?')}/{event.data.get('max_steps', '?')}[/dim]")
     elif event.kind == "plan":
+        if _active_live is not None:
+            _update_live(status="Görev planı oluşturuldu")
+            return
         render("[dim]· görev planı oluşturuldu[/dim]")
     elif event.kind == "tool_call":
+        if _active_live is not None:
+            _update_live(status=f"Araç çalışıyor · {event.data.get('name', 'tool')}")
+            return
         render(f"[dim]→ {event.data.get('name', 'tool')}[/dim]")
     elif event.kind == "tool_result":
         result = event.data.get("result", {})
         marker = "✓" if "error" not in result else "!"
+        if _active_live is not None:
+            _update_live(status=f"{marker} Araç tamamlandı · {event.data.get('name', 'tool')}")
+            return
         render(f"[dim]{marker} {event.data.get('name', 'tool')}[/dim]")
     elif event.kind == "error":
+        if _active_live is not None:
+            _update_live(status=f"Sağlayıcı hatası · tur {event.data.get('step', '?')}")
+            return
         render(f"[dim][red]sağlayıcı hatası tur {event.data.get('step', '?')}[/red][/dim]")
     elif event.kind == "model_fallback":
+        if _active_live is not None:
+            _update_live(status=f"Model değiştiriliyor · {event.data.get('model', '?')}")
+            return
         render(f"[dim]route modeli başarısız; varsayılan modele dönülüyor: {event.data.get('model', '?')}[/dim]")
     elif event.kind == "completed":
         if console:
+            _update_live(status="Yanıt tamamlandı")
             return
         sys.stdout.write("\n")
         sys.stdout.flush()
@@ -500,9 +554,25 @@ def main() -> int:
             continue
         try:
             if console:
-                with console.status("[cyan]Darwin düşünüyor...[/cyan]", spinner="dots"):
-                    answer = runtime.run_task(prompt)
-                console.print(Panel(Markdown(answer), border_style="bright_cyan"))
+                global _active_live, _live_text, _live_status, _live_final
+                _live_text = ""
+                _live_status = "Darwin düşünüyor..."
+                _live_final = False
+                with Live(
+                    _live_render(),
+                    console=console,
+                    refresh_per_second=12,
+                    transient=False,
+                ) as live:
+                    _active_live = live
+                    try:
+                        answer = runtime.run_task(prompt)
+                        _live_text = answer
+                        _live_status = "Yanıt tamamlandı"
+                        _live_final = True
+                        live.update(_live_render(), refresh=True)
+                    finally:
+                        _active_live = None
             else:
                 print(runtime.run_task(prompt))
         except GeminiError as exc:
