@@ -1,0 +1,95 @@
+"""Core runtime facade shared by CLI and future interfaces."""
+
+from __future__ import annotations
+
+from pathlib import Path
+from typing import Callable
+
+from .agent import Agent
+from .api_catalog import PublicApiCatalog
+from .browser import BrowserUseRunner
+from .config import Settings
+from .config import validate_model_id
+from .decision import Decision, DecisionEngine
+from .events import AgentEvent, EventSink
+from .memory import LocalMemoryStore
+from .model_router import ModelRouter
+from .provider import Provider
+from .skills import SkillRegistry
+from .task_plan import TaskPlanStore
+from .sessions import SessionStore
+from .tools import Approval, ToolRegistry
+
+
+class DarwinRuntime:
+    """Assemble the engine without exposing construction details to a UI."""
+
+    def __init__(self, settings: Settings, client: Provider, model: str, approve: Approval, event_sink: EventSink | None = None) -> None:
+        self.settings = settings
+        self.client = client
+        self.model = model
+        self.skill_registry = SkillRegistry(settings.skill_paths)
+        self.skill_registry.index()
+        self.memory = LocalMemoryStore(settings.workspace / ".darwin" / "memory")
+        self.plan_store = TaskPlanStore(settings.workspace / ".darwin")
+        self.sessions = SessionStore(settings.workspace)
+        catalog_path = settings.api_catalog_path or Path(__file__).resolve().parents[2] / "Github" / "public-apis" / "README.md"
+        self.api_catalog = PublicApiCatalog(catalog_path)
+        self.api_catalog.load()
+        browser_runner = (
+            BrowserUseRunner(
+                model,
+                settings.api_key,
+                settings.browser_allowed_domains,
+                settings.browser_max_steps,
+                settings.provider,
+                settings.provider_base_url,
+            )
+            if settings.browser_use else None
+        )
+        self.tools = ToolRegistry(
+            settings.workspace,
+            approve,
+            terminal_sandbox=settings.terminal_sandbox,
+            browser_runner=browser_runner,
+            permission_mode=settings.permission_mode,
+        )
+        self.agent = Agent(
+            client,
+            model,
+            self.tools,
+            settings.max_steps,
+            settings.gemini_grounding,
+            DecisionEngine(self.skill_registry, self.api_catalog, self.memory),
+            self.memory,
+            event_sink,
+            settings.max_history_messages,
+            ModelRouter(model, settings.model_routes),
+            self.plan_store,
+            self.sessions,
+        )
+
+    def set_model(self, model: str) -> None:
+        model = validate_model_id(model)
+        self.model = model
+        self.agent.model = model
+        self.agent.model_router.set_default(model)
+        if self.tools.browser_runner:
+            self.tools.browser_runner.model = model
+
+    def analyze_task(self, prompt: str) -> Decision:
+        """Return the deterministic decision without contacting the provider."""
+        return self.agent.decision_engine.analyze(prompt)
+
+    def run_task(self, prompt: str) -> str:
+        """Run one user task through the core agent loop."""
+        return self.agent.run(prompt)
+
+    def reset_section(self) -> None:
+        self.agent.reset_session()
+
+    def reload_integrations(self) -> tuple[int, int]:
+        """Refresh local skill and API catalog indexes without resetting chat."""
+        skill_count = self.skill_registry.index()
+        api_count = self.api_catalog.load()
+        return skill_count, api_count

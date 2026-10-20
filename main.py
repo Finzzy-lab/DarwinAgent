@@ -1,0 +1,53 @@
+"""Darwin application entry point with a one-time dependency bootstrap."""
+
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+
+DEPENDENCIES = ("rich>=13.7", "prompt_toolkit>=3.0.43")
+
+
+def _venv_python(venv: Path) -> Path:
+    if os.name == "nt":
+        return venv / "Scripts" / "python.exe"
+    return venv / "bin" / "python"
+
+
+def bootstrap_environment() -> None:
+    """Create/use Darwin's local venv and install only missing dependencies."""
+    project_root = Path(__file__).resolve().parent
+    venv = project_root / ".venv"
+    target_python = _venv_python(venv)
+
+    # The re-executed process is already inside Darwin's environment.
+    if os.environ.get("DARWIN_BOOTSTRAPPED") == "1":
+        return
+    if Path(sys.executable).resolve() != target_python.resolve():
+        if not target_python.exists():
+            print("Darwin ilk çalıştırma için yerel Python ortamını hazırlıyor...")
+            subprocess.check_call([sys.executable, "-m", "venv", str(venv)])
+        dependency_check = subprocess.run(
+            [str(target_python), "-c", "import rich, prompt_toolkit"],
+            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+        )
+        if dependency_check.returncode != 0:
+            print("Darwin eksik Python gereksinimlerini kuruyor...")
+            subprocess.check_call([
+                str(target_python), "-m", "pip", "install", "--disable-pip-version-check", *DEPENDENCIES,
+            ])
+        environment = os.environ.copy()
+        environment["DARWIN_BOOTSTRAPPED"] = "1"
+        os.execve(str(target_python), [str(target_python), str(Path(__file__).resolve()), *sys.argv[1:]], environment)
+
+
+bootstrap_environment()
+
+from cli.ui import main  # noqa: E402  (after dependency bootstrap)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

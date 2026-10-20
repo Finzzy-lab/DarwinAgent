@@ -1,0 +1,450 @@
+"""Rich presentation and keyboard-driven interaction for Darwin."""
+
+from __future__ import annotations
+
+import sys
+import hmac
+import argparse
+import json
+from dataclasses import replace
+from getpass import getpass
+from pathlib import Path
+
+from prompt_toolkit import PromptSession
+from prompt_toolkit.shortcuts import choice
+
+try:
+    from rich.console import Console
+    from rich.markdown import Markdown
+    from rich.panel import Panel
+    from rich.table import Table
+except ImportError:  # pragma: no cover - dependency is declared in pyproject
+    Console = None
+
+from core.agent import Agent
+from core.authorization import AuthorizationError, SectionAuthorizer
+from core.config import Settings, save_model_to_dotenv
+from core.events import AgentEvent
+from core.gemini import GeminiError, ModelInfo
+from core.provider import Provider
+from core.provider_factory import create_provider
+from core.decision import DecisionEngine
+from core.runtime import DarwinRuntime
+from core.doctor import run_doctor
+
+
+console = Console() if Console else None
+
+
+def render(message: str) -> None:
+    if console:
+        console.print(message)
+    else:
+        print(message)
+
+
+def show_banner(workspace: Path) -> None:
+    if console:
+        console.print(Panel.fit(
+            "[bold bright_cyan]DARWIN[/bold bright_cyan] [dim]v0.5.13[/dim]\n"
+            "[white]Kodlama odaklı kişisel agent[/white]",
+            border_style="bright_cyan", padding=(1, 4),
+        ))
+        console.print(f"[dim]Aktif çalışma alanı:[/dim] [cyan]{workspace}[/cyan]")
+    else:
+        print("DARWIN v0.5.13")
+        print(f"Aktif çalışma alanı: {workspace}")
+
+
+def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
+    """Render a compact capability dashboard before the first prompt."""
+    tools = runtime.tools.declarations()
+    tool_names = ", ".join(item["name"] for item in tools) or "yok"
+    source_counts = runtime.skill_registry.source_counts()
+    skill_sources = ", ".join(f"{name}={count}" for name, count in source_counts.items()) or "yok"
+    memory_total = sum(runtime.memory.counts().values())
+    if console:
+        table = Table.grid(padding=(0, 1))
+        table.add_column(style="dim", justify="right")
+        table.add_column(style="white")
+        table.add_row("model", f"[cyan]{runtime.model}[/cyan]")
+        table.add_row("provider", settings.provider)
+        table.add_row("workspace", str(settings.workspace))
+        table.add_row("izin", settings.permission_mode)
+        table.add_row("sandbox", "açık" if settings.terminal_sandbox else "kapalı")
+        table.add_row("plan", "hazır")
+        table.add_row("araçlar", f"{len(tools)} · {tool_names}")
+        table.add_row("skill", f"{len(runtime.skill_registry.skills)} · {skill_sources}")
+        table.add_row("hafıza", f"{memory_total} kayıt · yerel")
+        console.print(Panel(table, title="[bold bright_cyan]Darwin[/bold bright_cyan] [dim]v0.5.13 · hazır[/dim]", border_style="cyan", padding=(1, 2)))
+        console.print("[dim]Görev yazın · :help yardım · :status durum · :plan görev planı · exit çıkış[/dim]")
+    else:
+        print("DARWIN v0.5.13 · hazır")
+        print(f"Model: {runtime.model} | Araçlar: {tool_names}")
+        print(f"Workspace: {settings.workspace} | Skill: {skill_sources} | Hafıza: {memory_total} kayıt")
+
+
+def approve(summary: str) -> bool:
+    if console:
+        console.print(Panel(summary, title="[yellow]İzin gerekiyor[/yellow]", border_style="yellow"))
+    else:
+        print(f"\n[Darwin izin] {summary}")
+    answer = input("İzin verilsin mi? [y/N] ").strip().lower()
+    return answer in {"y", "yes", "e", "evet"}
+
+
+def show_event(event: AgentEvent) -> None:
+    """Render only compact progress markers; tool output stays in the model loop."""
+    if event.kind == "assistant_delta":
+        text = str(event.data.get("text", ""))
+        if text:
+            sys.stdout.write(text)
+            sys.stdout.flush()
+    elif event.kind == "decision":
+        tools = ",".join(event.data.get("selected_tools", ())) or "none"
+        render(
+            f"[dim]⚙ karar: {event.data.get('task_type', 'general')} · "
+            f"risk={event.data.get('risk_level', 'low')} · araç={tools}[/dim]"
+        )
+    elif event.kind == "step":
+        render(f"[dim]· agent turu {event.data.get('step', '?')}/{event.data.get('max_steps', '?')}[/dim]")
+    elif event.kind == "plan":
+        render("[dim]· görev planı oluşturuldu[/dim]")
+    elif event.kind == "tool_call":
+        render(f"[dim]→ {event.data.get('name', 'tool')}[/dim]")
+    elif event.kind == "tool_result":
+        result = event.data.get("result", {})
+        marker = "✓" if "error" not in result else "!"
+        render(f"[dim]{marker} {event.data.get('name', 'tool')}[/dim]")
+    elif event.kind == "error":
+        render(f"[dim][red]sağlayıcı hatası tur {event.data.get('step', '?')}[/red][/dim]")
+    elif event.kind == "model_fallback":
+        render(f"[dim]route modeli başarısız; varsayılan modele dönülüyor: {event.data.get('model', '?')}[/dim]")
+    elif event.kind == "completed":
+        sys.stdout.write("\n")
+        sys.stdout.flush()
+
+
+def show_status(settings: Settings, runtime: DarwinRuntime) -> None:
+    skill_sources = runtime.skill_registry.source_counts()
+    source_line = ", ".join(f"{source}={count}" for source, count in skill_sources.items()) or "yok"
+    routes = runtime.agent.model_router.routes
+    route_line = ", ".join(f"{task}={model}" for task, model in sorted(routes.items())) or "tek model"
+    lines = (
+        f"provider: {settings.provider}",
+        f"model: {runtime.model}",
+        f"model routes: {route_line}",
+        f"workspace: {settings.workspace}",
+        f"memory: {runtime.memory.root}",
+        f"skills: {len(runtime.skill_registry.skills)} indexed ({source_line})",
+        f"public-apis catalog: {len(runtime.api_catalog.entries)} entries",
+        "memory records: " + ", ".join(f"{key}={value}" for key, value in runtime.memory.counts().items()),
+        f"terminal sandbox: {'on' if settings.terminal_sandbox else 'off'}",
+        f"permission mode: {settings.permission_mode}",
+        f"browser-use: {'on' if settings.browser_use else 'off'}",
+        f"task plan: {runtime.agent.current_plan.status if runtime.agent.current_plan else 'none'}",
+    )
+    if console:
+        console.print(Panel("\n".join(lines), title="Darwin status", border_style="cyan"))
+    else:
+        print("\n".join(lines))
+
+
+def switch_model(settings: Settings, runtime: DarwinRuntime) -> str:
+    models = runtime.client.list_models()
+    selected = choose_model(models)
+    save_model_to_dotenv(settings.config_path or (settings.workspace / ".env"), selected, settings.provider)
+    runtime.set_model(selected)
+    render(f"[green]Model değiştirildi:[/green] {selected}")
+    return selected
+
+
+def choose_model(models: list[ModelInfo]) -> str:
+    if not models:
+        raise RuntimeError("Sağlayıcı metin üreten bir LLM döndürmedi.")
+    print("\nModel seçin (↑/↓, Enter):")
+    values = [(model.model_id, model.display_name or model.model_id) for model in models]
+    try:
+        selected = choice("", options=values, default=values[0][0], symbol=">")
+    except (EOFError, KeyboardInterrupt):
+        selected = None
+    if selected:
+        return selected
+    while True:
+        raw = input("Model numarası (varsayılan 1): ").strip() or "1"
+        try:
+            return models[int(raw) - 1].model_id
+        except (ValueError, IndexError):
+            render("Geçersiz seçim.")
+
+
+def choose_saved_or_new(settings: Settings, client: Provider) -> str:
+    if settings.model:
+        render(f"[green]Kayıtlı model kullanılıyor:[/green] {settings.model}")
+        return settings.model
+    models = client.list_models()
+    selected = choose_model(models)
+    save_model_to_dotenv(settings.config_path or (settings.workspace / ".env"), selected, settings.provider)
+    render(f"[green]Model .env dosyasına kaydedildi:[/green] {selected}")
+    return selected
+
+
+def configure_section_authorization(settings: Settings, tools: ToolRegistry, agent: Agent) -> bool:
+    """Optionally turn the configured secret into a scoped section ticket."""
+    if not settings.auth_secret:
+        return True
+    try:
+        authorizer = SectionAuthorizer(settings.auth_secret)
+    except AuthorizationError as exc:
+        render(f"[red]Yetkilendirme ayarı geçersiz:[/red] {exc}")
+        return False
+    try:
+        entered = getpass("Section yetkilendirme parolası: ")
+    except (EOFError, KeyboardInterrupt):
+        return False
+    if not hmac.compare_digest(entered, settings.auth_secret):
+        render("[red]Yetkilendirme reddedildi.[/red]")
+        return False
+    ticket = authorizer.issue(agent.session_id, tools.approval_tool_names())
+    tools.authorizer = authorizer
+    tools.set_section_ticket(agent.session_id, ticket)
+    render("[green]Section yetkilendirmesi etkin.[/green]")
+    return True
+
+
+def analyze_only(prompt: str) -> int:
+    """Inspect the deterministic decision layer without contacting an LLM."""
+    decision = DecisionEngine().analyze(prompt)
+    print(json.dumps({
+        "task_type": decision.task_type,
+        "complexity": decision.complexity,
+        "risk_level": decision.risk_level,
+        "mode": decision.mode,
+        "selected_tools": list(decision.selected_tools),
+        "requires_approval": decision.requires_approval,
+        "network_access": decision.network_access,
+        "sandbox_required": decision.sandbox_required,
+        "memory_categories": list(decision.memory_categories),
+        "reasons": list(decision.reasons),
+    }, ensure_ascii=False, indent=2))
+    return 0
+
+
+def show_decision(runtime: DarwinRuntime, prompt: str) -> None:
+    """Render an in-session decision without contacting the provider."""
+    decision = runtime.analyze_task(prompt)
+    payload = {
+        "task_type": decision.task_type,
+        "complexity": decision.complexity,
+        "risk_level": decision.risk_level,
+        "mode": decision.mode,
+        "selected_tools": list(decision.selected_tools),
+        "requires_approval": decision.requires_approval,
+        "network_access": decision.network_access,
+        "sandbox_required": decision.sandbox_required,
+        "memory_categories": list(decision.memory_categories),
+        "skill_profile": decision.skill_profile,
+        "reasons": list(decision.reasons),
+    }
+    render(json.dumps(payload, ensure_ascii=False, indent=2))
+
+
+def show_memory(runtime: DarwinRuntime, query: str) -> None:
+    """Inspect deterministic local memory retrieval without an LLM call."""
+    context = runtime.memory.context_for(query)
+    render(context or "Yerel hafızada eşleşen kayıt bulunamadı.")
+
+
+def show_tools(runtime: DarwinRuntime) -> None:
+    """Show registered tool names and descriptions without contacting an LLM."""
+    declarations = runtime.tools.declarations()
+    if not declarations:
+        render("Kayıtlı araç yok.")
+        return
+    lines = [f"- {item['name']}: {item['description']}" for item in declarations]
+    render("Kullanılabilir araçlar:\n" + "\n".join(lines))
+
+
+def show_skills(runtime: DarwinRuntime) -> None:
+    """Show indexed external skill metadata without loading skill bodies."""
+    skills = runtime.skill_registry.skills
+    if not skills:
+        render("İndekslenmiş skill yok.")
+        return
+    lines = [f"- {skill.name} ({skill.source}): {skill.description}" for skill in skills]
+    render("İndekslenmiş skill'ler:\n" + "\n".join(lines))
+
+
+def show_plan(runtime: DarwinRuntime) -> None:
+    plan = runtime.agent.current_plan
+    if not plan:
+        render("Aktif görev planı yok.")
+        return
+    render(
+        f"Plan {plan.status} ({plan.id[:8]}):\n"
+        + "\n".join(plan.display_lines())
+    )
+
+
+def show_checkpoint_diff(runtime: DarwinRuntime, checkpoint_id: str | None = None) -> None:
+    checkpoint_id = checkpoint_id or runtime.tools._last_checkpoint
+    if not checkpoint_id:
+        render("Henüz checkpoint yok.")
+        return
+    result = runtime.tools.execute("checkpoint_diff", {"checkpoint_id": checkpoint_id}, session_id=runtime.agent.session_id)
+    render(result.get("result", result.get("error", "Diff alınamadı.")))
+
+
+def show_sessions(runtime: DarwinRuntime) -> None:
+    sessions = runtime.sessions.list()
+    if not sessions:
+        render("Kayıtlı session yok.")
+        return
+    render("\n".join(f"- {item['session_id']} · {item['model']} · {item['updated_at']}" for item in sessions))
+
+
+def rollback_checkpoint(runtime: DarwinRuntime, checkpoint_id: str) -> None:
+    result = runtime.tools.execute("rollback_checkpoint", {"checkpoint_id": checkpoint_id}, session_id=runtime.agent.session_id)
+    render(result.get("result", result.get("error", "Rollback başarısız.")))
+
+
+def save_feedback(runtime: DarwinRuntime, raw: str) -> None:
+    parts = raw.split(maxsplit=2)
+    if len(parts) < 2 or parts[1].lower() not in {"iyi", "kötü", "good", "bad", "+", "-"}:
+        render("Kullanım: :feedback iyi|kötü [not]")
+        return
+    positive = parts[1].lower() in {"iyi", "good", "+"}
+    note = parts[2] if len(parts) > 2 else ("Kullanıcı görevi başarılı buldu." if positive else "Kullanıcı görevi başarısız buldu.")
+    runtime.memory.save_feedback(
+        runtime.agent.session_id,
+        note,
+        positive=positive,
+        decision=runtime.agent.last_decision,
+    )
+    render("[green]Geri bildirim yerel strateji hafızasına kaydedildi.[/green]")
+
+
+def main() -> int:
+    try:
+        parser = argparse.ArgumentParser(prog="darwin", description="Darwin coding agent")
+        parser.add_argument("--workspace", type=Path, help="Aktif proje klasörü (varsayılan: mevcut klasör)")
+        parser.add_argument("--no-sandbox", action="store_true", help="Terminal sandboxını bu çalıştırmada kapat")
+        parser.add_argument("--read-only", action="store_true", help="Dosya yazma, terminal ve browser işlemlerini reddet")
+        parser.add_argument("--analyze", metavar="PROMPT", help="LLM çağırmadan karar mekanizmasını analiz et")
+        parser.add_argument("--doctor", action="store_true", help="API çağrısı yapmadan yerel kurulumu denetle")
+        parser.add_argument("prompt", nargs="?", help="Tek seferlik görev")
+        args = parser.parse_args()
+        if args.analyze:
+            return analyze_only(args.analyze)
+        settings = Settings.from_environment(args.workspace or Path.cwd())
+        if args.doctor:
+            diagnostics = run_doctor(settings)
+            for item in diagnostics:
+                marker = "OK" if item.ok else "FAIL"
+                render(f"[{marker}] {item.name}: {item.detail}")
+            return 0 if all(item.ok for item in diagnostics) else 1
+        if args.no_sandbox:
+            settings = replace(settings, terminal_sandbox=False)
+        if args.read_only:
+            settings = replace(settings, permission_mode="read-only")
+        client = create_provider(settings)
+        model = choose_saved_or_new(settings, client)
+    except (RuntimeError, GeminiError, ValueError) as exc:
+        render(f"[red]Hata:[/red] {exc}")
+        return 1
+
+    runtime = DarwinRuntime(settings, client, model, approve, show_event)
+    if not configure_section_authorization(settings, runtime.tools, runtime.agent):
+        return 1
+    show_startup_dashboard(settings, runtime)
+    session = PromptSession()
+    pending_prompt = args.prompt
+    one_shot = args.prompt is not None
+    while True:
+        try:
+            prompt = pending_prompt if pending_prompt is not None else session.prompt("\n❯ ").strip()
+            pending_prompt = None
+        except (EOFError, KeyboardInterrupt):
+            print()
+            break
+        if not prompt:
+            continue
+        if prompt.lower() in {"exit", "quit", ":q"}:
+            break
+        if prompt.lower() in {":status", ":durum"}:
+            show_status(settings, runtime)
+            continue
+        if prompt.lower() in {":model", ":model-değiştir"}:
+            try:
+                model = switch_model(settings, runtime)
+            except (GeminiError, RuntimeError, ValueError) as exc:
+                render(f"[red]Model listesi alınamadı:[/red] {exc}")
+            continue
+        if prompt.lower() in {":clear", ":temizle", ":new"}:
+            runtime.reset_section()
+            if not configure_section_authorization(settings, runtime.tools, runtime.agent):
+                render("[yellow]Yeni section yetkilendirme bileti olmadan başlatıldı.[/yellow]")
+            render("[green]Yeni section başlatıldı; geçici bağlam ve izinler temizlendi.[/green]")
+            continue
+        if prompt.lower() in {":reload", ":yenile"}:
+            skills, apis = runtime.reload_integrations()
+            render(f"[green]Entegrasyonlar yenilendi:[/green] {skills} skill, {apis} public API")
+            continue
+        if prompt.lower() in {":help", ":yardım"}:
+            render("Komutlar: :status / :durum, :model, :clear, :reload / :yenile, :sessions, :resume <session>, :decision <istek>, :plan, :diff [checkpoint], :rollback <checkpoint>, :memory <sorgu>, :tools, :skills, :feedback iyi|kötü [not], :help / :yardım, exit / quit")
+            continue
+        if prompt.lower() in {":sessions", ":oturumlar"}:
+            show_sessions(runtime)
+            continue
+        if prompt.lower().startswith(":resume "):
+            try:
+                runtime.agent.resume_session(prompt.split(" ", 1)[1].strip())
+                if not configure_section_authorization(settings, runtime.tools, runtime.agent):
+                    render("[yellow]Session sürdürüldü; yeni section bileti olmadan başlatıldı.[/yellow]")
+                else:
+                    render("[green]Session sürdürüldü.[/green]")
+            except (OSError, ValueError, RuntimeError) as exc:
+                render(f"[red]Session sürdürülemedi:[/red] {exc}")
+            continue
+        if prompt.lower().startswith(":decision "):
+            show_decision(runtime, prompt.split(" ", 1)[1].strip())
+            continue
+        if prompt.lower().startswith(":memory "):
+            show_memory(runtime, prompt.split(" ", 1)[1].strip())
+            continue
+        if prompt.lower() in {":tools", ":araçlar"}:
+            show_tools(runtime)
+            continue
+        if prompt.lower() in {":plan", ":görev"}:
+            show_plan(runtime)
+            continue
+        if prompt.lower() == ":diff" or prompt.lower().startswith(":diff "):
+            show_checkpoint_diff(runtime, prompt.split(" ", 1)[1].strip() if " " in prompt else None)
+            continue
+        if prompt.lower().startswith(":rollback "):
+            rollback_checkpoint(runtime, prompt.split(" ", 1)[1].strip())
+            continue
+        if prompt.lower() in {":skills", ":skill'ler", ":skilller"}:
+            show_skills(runtime)
+            continue
+        if prompt.lower().startswith(":feedback"):
+            save_feedback(runtime, prompt)
+            continue
+        try:
+            if console:
+                with console.status("[cyan]Darwin düşünüyor...[/cyan]", spinner="dots"):
+                    answer = runtime.run_task(prompt)
+                console.print(Panel(Markdown(answer), border_style="bright_cyan"))
+            else:
+                print(runtime.run_task(prompt))
+        except GeminiError as exc:
+            render(f"[red]Gemini hatası:[/red] {exc}")
+        except Exception as exc:
+            render(f"[red]Darwin hatası:[/red] {exc}")
+        if one_shot:
+            return 0
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
