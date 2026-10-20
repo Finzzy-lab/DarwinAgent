@@ -101,3 +101,13 @@ Rich tasarım dilini Darwin backend’ine taşımaktır:
 - template tabanlı Rich renk teması, rule, spinner ve canlı yanıt başlığı
 - gerçek DarwinRuntime event’lerinin template görünümüne bağlanması
 - `agent_cli.py` sürümünün Darwin sürüm çizgisine alınması
+
+### v0.6.3 — Güncellenen CLI dosyasının mimariye oturtulması
+
+Ana tema, güncellenen `cli/ui.py` tasarımını koruyarak mevcut Darwin test ve
+entegrasyon yüzeylerini bozmamaktır:
+
+- yeni `DarwinUI` event/Live akışı korunur
+- eski UI yardımcıları için uyumluluk adaptörleri eklenir
+- `agent_cli.py` yalnızca referans şablon olarak tutulur, uygulama backend’i olmaz
+- CLI, MCP, README ve VS Code sürümleri `0.6.3`e yükseltilir

@@ -1,119 +1,356 @@
-"""Rich presentation and keyboard-driven interaction for Darwin."""
+#!/usr/bin/env python3
+"""
+darwin_cli.py — Darwin için Claude Code / Hermes tarzı CLI.
 
+Tasarım : agent_cli.py (karşılama paneli, durum çubuğu, ● araç çağrıları, ⎿ sonuçlar,
+          diff / bash / görev panelleri, izin paneli, akan Markdown yanıt)
+Backend : eski CLI'daki DarwinRuntime + AgentEvent akışı (core.*)
+
+Event → arayüz eşlemesi
+    assistant_delta  -> akan Markdown (● balonu) + token tahmini
+    decision         -> ✻ karar satırı
+    step             -> spinner etiketi (tur n/m)
+    plan             -> "Görevler" paneli (runtime.agent.current_plan)
+    tool_call        -> ● araç(arg)
+    tool_result      -> ⎿ özet  |  diff paneli  |  bash paneli
+    error            -> ⚠ sağlayıcı hatası satırı
+    model_fallback   -> ↺ model değişikliği satırı
+    completed        -> spinner etiketi
+    approve()        -> ⚠ İzin gerekli paneli (Live geçici durdurulur)
+"""
 from __future__ import annotations
 
-import sys
-import hmac
 import argparse
+import hmac
 import json
+import time
+from contextlib import contextmanager
 from dataclasses import replace
-from getpass import getpass
+from getpass import getpass, getuser
 from pathlib import Path
+from typing import Any, Iterator
 
 from prompt_toolkit import PromptSession
 from prompt_toolkit.shortcuts import choice
-
-try:
-    from rich import box
-    from rich.console import Console
-    from rich.console import Group
-    from rich.live import Live
-    from rich.markdown import Markdown
-    from rich.panel import Panel
-    from rich.rule import Rule
-    from rich.spinner import Spinner
-    from rich.table import Table
-    from rich.text import Text
-    from rich.theme import Theme
-except ImportError:  # pragma: no cover - dependency is declared in pyproject
-    Console = None
+from prompt_toolkit.styles import Style as PTStyle
+from rich import box
+from rich.console import Console, Group
+from rich.live import Live
+from rich.markdown import Markdown
+from rich.markup import escape
+from rich.panel import Panel
+from rich.prompt import Prompt
+from rich.rule import Rule
+from rich.spinner import Spinner
+from rich.syntax import Syntax
+from rich.table import Table
+from rich.text import Text
+from rich.theme import Theme
 
 from core.agent import Agent
 from core.authorization import AuthorizationError, SectionAuthorizer
 from core.config import Settings, save_model_to_dotenv
+from core.decision import DecisionEngine
+from core.doctor import run_doctor
 from core.events import AgentEvent
 from core.gemini import GeminiError, ModelInfo
 from core.provider import Provider
 from core.provider_factory import create_provider
-from core.decision import DecisionEngine
 from core.runtime import DarwinRuntime
-from core.doctor import run_doctor
+
+# ───────────────────────────── Ayarlar ──────────────────────────────
+DARWIN_VERSION = "0.6.3"
+ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
+ACCENT_2 = "#8a63d2"   # ikincil renk
+
+# NOT: rich'te "bold accent" gibi tema adı + öznitelik karışımı çalışmaz;
+#      bu yüzden birleşik stiller ayrı tema adı olarak tanımlı.
+theme = Theme(
+    {
+        "accent": ACCENT,
+        "accent.bold": f"bold {ACCENT}",
+        "accent2": ACCENT_2,
+        "dim": "grey50",
+        "muted": "grey30",
+        "ok": "green",
+        "warn": "yellow",
+        "err": "red",
+        "tool": "bold white",
+        "prompt": f"bold {ACCENT}",
+        "pill": f"black on {ACCENT}",
+        "thought": "italic grey50",
+    }
+)
+console = Console(theme=theme, highlight=False)
+
+# Arayüz tercihleri
+SHOW_DECISION_LINE = False   # True: her turda "✻ karar · …" satırını akışa da bas
+PLAN_MIN_STEPS = 2           # Bu sayıdan az adımlı planlar için "Görevler" paneli gösterilmez
+
+PT_STYLE = PTStyle.from_dict({"prompt": f"bold {ACCENT}", "placeholder": "#6b6b6b"})
+
+# ───────────────────────────── Küçük yardımcılar ────────────────────
+def gradient(text: str, c1=(51, 214, 201), c2=(138, 99, 210)) -> Text:
+    out = Text()
+    n = max(len(text) - 1, 1)
+    for i, ch in enumerate(text):
+        r, g, b = (int(c1[k] + (c2[k] - c1[k]) * i / n) for k in range(3))
+        out.append(ch, style=f"bold rgb({r},{g},{b})")
+    return out
 
 
-DARWIN_VERSION = "0.6.2"
-ACCENT = "#33d6c9"
-ACCENT_2 = "#8a63d2"
+BANNER = [
+    "█▀▄ ▄▀█ █▀█ █ █ █ █ █▄ █",
+    "█▄▀ █▀█ █▀▄ ▀▄▀▄▀ █ █ ▀█",
+]
 
-theme = Theme({
-    "accent": f"bold {ACCENT}",
-    "accent2": ACCENT_2,
-    "dim": "grey50",
-    "ok": "green",
-    "warn": "yellow",
-    "err": "red",
-    "tool": "bold white",
-    "prompt": f"bold {ACCENT}",
-}) if Console else None
-console = Console(theme=theme, highlight=False) if Console else None
-_active_live = None
-_live_text = ""
-_live_status = "Darwin düşünüyor..."
-_live_final = False
 
-def _live_render():
-    """Render the agent_cli.py response surface with real Darwin events."""
-    header = Text.assemble(("● ", "accent2"), ("Darwin-Agent", "bold accent"))
-    if _live_final:
-        body = Group(header, Markdown(_live_text or "_(Boş yanıt)_"))
-        title = f"[accent]Darwin-Agent[/] [dim]v{DARWIN_VERSION}[/]"
-    else:
-        body = Group(
-            header,
-            Spinner("dots", style="accent"),
-            Text(_live_text or _live_status, style="white" if _live_text else "dim"),
-        )
-        title = f"[accent]Darwin-Agent[/] [dim]v{DARWIN_VERSION} · working[/]"
-    return Panel(
-        body,
-        title=title,
-        subtitle=f"[dim]{_live_status}[/dim]",
-        border_style="bright_cyan",
-        padding=(1, 2),
+def short_path(p: Any) -> str:
+    s, home = str(p), str(Path.home())
+    return "~" + s[len(home):] if s.startswith(home) else s
+
+
+def clip(s: str, n: int) -> str:
+    s = s.replace("\n", " ⏎ ")
+    return s if len(s) <= n else s[: n - 1] + "…"
+
+
+def fmt_tokens(n: int) -> str:
+    return f"{n / 1000:.1f}k" if n >= 1000 else str(n)
+
+
+def T(value: Any, style: str = "") -> Text:
+    """Rich markup'ı devre dışı bırakan güvenli metin (araç/model çıktıları için)."""
+    return Text(str(value), style=style)
+
+
+def note_ok(msg: str) -> None:
+    console.print(Text.assemble(("✔ ", "ok"), msg))
+
+
+def note_warn(msg: str) -> None:
+    console.print(Text.assemble(("⚠ ", "warn"), msg))
+
+
+def note_err(msg: str) -> None:
+    console.print(Text.assemble(("✘ ", "err"), (msg, "err")))
+
+
+def note_dim(msg: str) -> None:
+    console.print(Text(msg, style="dim"))
+
+
+def panel(title: str, body: Any, border: str = "grey42") -> Panel:
+    return Panel(body, title=f"[tool]{escape(title)}[/]", title_align="left",
+                 border_style=border, box=box.ROUNDED)
+
+
+def kv_table(rows: list[tuple[str, Any]]) -> Table:
+    t = Table.grid(padding=(0, 2))
+    t.add_column(style="dim", no_wrap=True)
+    t.add_column()
+    for k, v in rows:
+        t.add_row(T(k), T(v))
+    return t
+
+
+def data_table(*columns: str) -> Table:
+    t = Table(box=box.SIMPLE_HEAD, show_edge=False, pad_edge=False)
+    for i, c in enumerate(columns):
+        t.add_column(c, style="accent" if i == 0 else "", overflow="fold")
+    return t
+
+
+def assistant_block(md: str) -> Table:
+    """Claude Code tarzı asılı madde imi: ● + Markdown."""
+    g = Table.grid(padding=(0, 1), expand=True)
+    g.add_column(width=1, no_wrap=True)
+    g.add_column(ratio=1)
+    g.add_row(Text("●", style="accent2"), Markdown(md))
+    return g
+
+
+# ───────────────────────────── Araç çağrısı / sonuç biçimleme ───────
+_PRIMARY_KEYS = ("command", "cmd", "path", "file_path", "filepath", "file", "query",
+                 "pattern", "url", "checkpoint_id", "name", "text", "prompt")
+_SHELL_HINTS = ("terminal", "bash", "shell", "exec", "command")
+_QUIET_HINTS = ("read", "fetch", "search", "grep", "list", "find", "browse",
+                "memory", "skill", "glob", "open")
+
+
+def pick_arg(args: Any, *keys: str) -> str:
+    if isinstance(args, dict):
+        for k in keys:
+            if args.get(k) not in (None, ""):
+                return str(args[k])
+    return ""
+
+
+def summarize_args(args: Any) -> str:
+    if args is None or args == "":
+        return ""
+    if isinstance(args, dict):
+        for k in _PRIMARY_KEYS:
+            if args.get(k) not in (None, ""):
+                return clip(str(args[k]), 80)
+        return clip(", ".join(f"{k}={clip(str(v), 24)}" for k, v in args.items()), 80)
+    return clip(str(args), 80)
+
+
+def result_text(result: dict) -> str:
+    body = result.get("result")
+    if body is None:
+        return ""
+    if isinstance(body, str):
+        return body
+    try:
+        return json.dumps(body, ensure_ascii=False, indent=2, default=str)
+    except (TypeError, ValueError):
+        return str(body)
+
+
+def looks_like_diff(text: str) -> bool:
+    lines = text.splitlines()
+    return any(l.startswith("@@") for l in lines) or (
+        any(l.startswith("--- ") for l in lines) and any(l.startswith("+++ ") for l in lines)
     )
 
 
-def _update_live(*, status: str | None = None, text: str | None = None) -> None:
-    global _live_status, _live_text
-    if status is not None:
-        _live_status = status
-    if text:
-        _live_text += text
-    if _active_live is not None:
-        _active_live.update(_live_render(), refresh=True)
+def result_lines(name: str, text: str) -> list[str]:
+    lines = text.rstrip().splitlines()
+    if not lines:
+        return ["tamamlandı"]
+    if len(lines) <= 3:
+        return [clip(l, 110) for l in lines]
+    if any(h in name.lower() for h in _QUIET_HINTS):
+        return [f"{len(lines)} satır döndü"]
+    return [clip(l, 110) for l in lines[:3]] + [f"… +{len(lines) - 3} satır"]
 
 
-def render(message: str) -> None:
-    if console:
-        console.print(message)
+def print_result_lines(lines: list[str], style: str = "dim") -> None:
+    for i, ln in enumerate(lines):
+        console.print(T(("  ⎿  " if i == 0 else "     ") + ln, style))
+
+
+def diff_panel(title: str, diff: str) -> Panel:
+    syn = Syntax(diff, "diff", theme="ansi_dark", line_numbers=False, word_wrap=True)
+    return panel(f"Diff {title}".strip(), syn)
+
+
+def shell_panel(cmd: str, output: str, code: Any) -> Panel:
+    lines = output.rstrip().splitlines()
+    limit = 18
+    parts: list[Any] = []
+    if cmd:
+        parts.append(Text.assemble(("$ ", "accent"), (cmd, "bold")))
+    if lines:
+        parts.append(T("\n".join(lines[:limit]), "grey70"))
+        if len(lines) > limit:
+            parts.append(T(f"… +{len(lines) - limit} satır", "dim"))
     else:
-        print(message)
+        parts.append(T("(çıktı yok)", "dim"))
+    subtitle = None
+    if isinstance(code, int):
+        subtitle = Text("✔ exit 0", style="ok") if code == 0 else Text(f"✘ exit {code}", style="err")
+    return Panel(Group(*parts), title="[tool]Terminal[/]", subtitle=subtitle, title_align="left",
+                 subtitle_align="right", border_style="grey42", box=box.ROUNDED)
 
 
-def render_statusbar(settings: Settings, runtime: DarwinRuntime) -> None:
-    """Render the compact model/context line from the CLI template."""
+_DONE_MARKS = ("✓", "✔", "☒", "[x]", "[X]")
+_ACTIVE_MARKS = ("→", "▶", "◐", "[~]", "[>]")
+
+
+def plan_panel(plan: Any, *, detailed: bool = False) -> Panel:
+    rows, done = [], 0
+    lines = [str(l) for l in plan.display_lines()]
+    for line in lines:
+        if any(m in line for m in _DONE_MARKS):
+            done += 1
+            rows.append(T(line, "dim"))
+        elif any(m in line for m in _ACTIVE_MARKS):
+            rows.append(T(line, "accent.bold"))
+        else:
+            rows.append(T(line))
+    title = f"Görevler · {done}/{len(lines)}"
+    if detailed:  # :plan komutunda status ve id de görünür
+        title += f" · {plan.status} · {str(plan.id)[:8]}"
+    return panel(title, Group(*rows), border="accent2")
+
+
+# ───────────────────────────── Karşılama + durum çubuğu ─────────────
+def render_welcome(settings: Settings, runtime: DarwinRuntime) -> None:
+    tools = runtime.tools.declarations()
+    tool_names = ", ".join(str(t["name"]) for t in tools) or "yok"
+    if len(tool_names) > 60:
+        tool_names = tool_names[:57].rsplit(",", 1)[0] + ", ..."
+    sources = runtime.skill_registry.source_counts()
+    skills = ", ".join(f"{k}: {v}" for k, v in sources.items()) or "yok"
+
+    try:
+        user = getuser()
+    except Exception:  # noqa: BLE001
+        user = "dev"
+
+    left = Group(
+        T(f"\nHoş geldin, {user}!\n", "bold"),
+        Group(*[gradient(l) for l in BANNER]),
+        Text(""),
+        T(f"Darwin-Agent v{DARWIN_VERSION}", "accent.bold"),
+        T(f"{runtime.model} · {settings.provider}", "dim"),
+        T(short_path(settings.workspace), "dim"),
+    )
+
+    info = Table.grid(padding=(0, 1))
+    info.add_column(style="dim", no_wrap=True)
+    info.add_column()
+    info.add_row("Araçlar", T(f"{len(tools)} · {tool_names}"))
+    info.add_row("Skill'ler", T(f"{len(runtime.skill_registry.skills)} · {skills}"))
+    info.add_row("Hafıza", T(f"{sum(runtime.memory.counts().values())} kayıt · local"))
+    info.add_row("Sandbox", T("açık" if settings.terminal_sandbox else "kapalı"))
+
+    tips = Table.grid(padding=(0, 1))
+    tips.add_column(style="accent", no_wrap=True)
+    tips.add_column()
+    for cmd, desc in ((":help", "komutları göster"), (":plan", "aktif görev planı"),
+                      (":tools", "kullanılabilir araçlar"), (":skills", "indekslenmiş skill'ler"),
+                      ("exit", "çıkış")):
+        tips.add_row(cmd, desc)
+
+    right = Group(T("Durum", "accent.bold"), info, Text(""), T("Komutlar", "accent.bold"), tips)
+
+    grid = Table.grid(expand=True, padding=(0, 3))
+    grid.add_column(ratio=1, justify="center")
+    grid.add_column(ratio=1)
+    grid.add_row(left, right)
+    console.print(Panel(grid, title=f"[accent]✻ Darwin-Agent[/] [dim]v{DARWIN_VERSION}[/]",
+                        title_align="left", border_style="accent", box=box.ROUNDED, padding=(0, 2)))
+    note_dim("  ? yardım için :help  ·  Ctrl+C iptal  ·  Ctrl+D çıkış\n")
+
+
+def render_statusbar(settings: Settings, runtime: DarwinRuntime, decision: dict | None = None) -> None:
+    sid = str(getattr(runtime.agent, "session_id", "local-session"))
+    msgs = len(getattr(runtime.agent, "contents", ()))
+
     left = Text()
-    left.append(f" {runtime.model} ", style="black on #33d6c9")
-    left.append(f"  {settings.workspace}", style="dim")
-    session_id = str(getattr(runtime.agent, "session_id", "local-session"))
-    left.append(f"  session {session_id[:12]}", style="accent2")
+    left.append(f" {runtime.model} ", style="pill")
+    left.append(f"  {short_path(settings.workspace)}", style="dim")
+    left.append(f"  ◈ {sid[:12]}", style="accent2")
 
-    message_count = len(getattr(runtime.agent, "contents", ()))
     right = Text()
-    right.append("ctx ", style="dim")
-    right.append("█" if message_count else "░", style="ok" if message_count else "grey30")
-    right.append(f" {message_count} msg", style="dim")
+    if decision:  # son turun karar özeti (akışta değil, burada gösterilir)
+        risk = str(decision.get("risk_level", "low"))
+        right.append(str(decision.get("task_type", "general")), style="dim")
+        right.append(" · ", style="dim")
+        right.append(risk, style={"low": "ok", "medium": "warn", "high": "err"}.get(risk, "dim"))
+        n_tools = len(decision.get("selected_tools", ()) or ())
+        if n_tools:
+            right.append(f" · {n_tools} araç", style="dim")
+        right.append("  ·  ", style="dim")
+    right.append(f"{msgs} msg", style="dim")
     right.append("  ·  ", style="dim")
     right.append("sandbox on" if settings.terminal_sandbox else "sandbox off", style="dim")
+    right.append("  ·  ", style="dim")
+    right.append(str(settings.permission_mode), style="dim")
 
     grid = Table.grid(expand=True)
     grid.add_column(justify="left")
@@ -122,258 +359,280 @@ def render_statusbar(settings: Settings, runtime: DarwinRuntime) -> None:
     console.print(grid)
 
 
-def render_welcome(settings: Settings, runtime: DarwinRuntime) -> None:
-    """Render agent_cli.py's welcome layout using Darwin's live backend data."""
-    tools = runtime.tools.declarations()
-    tool_names = ", ".join(str(item["name"]) for item in tools) or "yok"
-    if len(tool_names) > 90:
-        tool_names = tool_names[:87].rsplit(",", 1)[0] + ", ..."
-    skill_sources = runtime.skill_registry.source_counts()
-    skills = ", ".join(f"{name}: {count}" for name, count in skill_sources.items()) or "yok"
-    tips = Table.grid(padding=(0, 1))
-    tips.add_column(style="accent", no_wrap=True)
-    tips.add_column(style="white")
-    for command, description in (
-        (":help", "komutları göster"),
-        (":plan", "aktif görev planı"),
-        (":tools", "kullanılabilir araçlar"),
-        (":skills", "indekslenmiş skill'ler"),
-        ("exit", "çıkış"),
-    ):
-        tips.add_row(command, description)
+# ───────────────────────────── Canlı arayüz (event + onay) ──────────
+class DarwinUI:
+    """AgentEvent'leri ve onay isteklerini agent_cli.py tasarımına çevirir.
 
-    info = Table.grid(padding=(0, 1))
-    info.add_column(style="dim", no_wrap=True)
-    info.add_column(style="white")
-    info.add_row("Model", runtime.model)
-    info.add_row("Available Tools", f"{len(tools)} · {tool_names}")
-    info.add_row("Available Skills", f"{len(runtime.skill_registry.skills)} · {skills}")
-    info.add_row("Provider", settings.provider)
-    info.add_row("Memory", f"{sum(runtime.memory.counts().values())} kayıt · local")
+    Tek bir geçici (transient) Live yalnızca spinner + o an akan metni gösterir;
+    kalıcı çıktılar (araç satırları, paneller) Live'ın üstüne console.print ile basılır.
+    """
 
-    left = Group(
-        Text(f"Darwin-Agent v{DARWIN_VERSION}", style="bold accent"),
-        Text(f"{runtime.model} · {settings.provider}", style="dim"),
-        Text(""),
-        info,
-    )
-    right = Group(
-        Text("Komutlar", style="bold accent"),
-        tips,
-        Text(""),
-        Text(f"workspace: {settings.workspace}", style="dim"),
-    )
-    grid = Table.grid(expand=True, padding=(0, 3))
-    grid.add_column(ratio=1)
-    grid.add_column(ratio=1)
-    grid.add_row(left, right)
-    console.print(Panel(
-        grid,
-        title=f"[accent]✻ Darwin-Agent[/] [dim]v{DARWIN_VERSION}[/]",
-        title_align="left",
-        border_style="accent",
-        box=box.ROUNDED,
-        padding=(1, 2),
-    ))
-    console.print(Text("  ? yardım için :help  ·  Ctrl+C iptal  ·  Ctrl+D çıkış", style="dim"))
+    def __init__(self) -> None:
+        self.runtime: DarwinRuntime | None = None
+        self._live: Live | None = None
+        self._spinner = Spinner("dots", style="accent")
+        self._pending: dict[str, list[Any]] = {}
+        self.last_decision: dict[str, Any] | None = None
+        self._reset()
 
+    def bind(self, runtime: DarwinRuntime) -> None:
+        self.runtime = runtime
 
-def show_banner(workspace: Path) -> None:
-    if console:
-        console.print(
-            f"[bold bright_cyan]Darwin-Agent[/bold bright_cyan] [dim]v{DARWIN_VERSION} · evolve · learn · build[/dim]\n"
-            f"[dim]workspace:[/dim] [cyan]{workspace}[/cyan]"
-        )
-    else:
-        print(f"Darwin-Agent v{DARWIN_VERSION}")
-        print(f"Aktif çalışma alanı: {workspace}")
+    def _reset(self) -> None:
+        self._buffer = ""
+        self._shown = ""
+        self._chars = 0
+        self._tools = 0
+        self._label = "Düşünüyor"
+        self._step = ""
+        self._tail_streamed = False
+        self._started = time.monotonic()
+        self._pending.clear()
 
+    # ── Live yönetimi ──
+    def _render(self) -> Group:
+        bits = [f"{int(time.monotonic() - self._started)}s"]
+        if self._step:
+            bits.append(self._step)
+        if self._chars:
+            bits.append(f"↓ ~{fmt_tokens(self._chars // 4)} token")
+        bits.append("Ctrl+C iptal")
+        self._spinner.update(text=Text.assemble((f"{self._label}… ", "accent"),
+                                                (f"({' · '.join(bits)})", "dim")))
+        parts: list[Any] = []
+        if self._buffer.strip():
+            parts.append(assistant_block(self._buffer))
+        parts.append(self._spinner)
+        return Group(*parts)
 
-def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
-    """Compatibility wrapper for the template-backed welcome screen."""
-    if console:
-        render_welcome(settings, runtime)
-    else:
-        print(f"Darwin-Agent v{DARWIN_VERSION} · hazır")
-        print(f"Model: {runtime.model} | Workspace: {settings.workspace}")
+    def _start_live(self) -> None:
+        self._live = Live(get_renderable=self._render, console=console, refresh_per_second=12,
+                          transient=True, vertical_overflow="visible")
+        self._live.start()
 
+    def _stop_live(self) -> None:
+        if self._live is not None:
+            self._live.stop()
+            self._live = None
 
-def approve(summary: str) -> bool:
-    if console:
-        console.print(Panel(summary, title="[yellow]İzin gerekiyor[/yellow]", border_style="yellow"))
-    else:
-        print(f"\n[Darwin izin] {summary}")
-    answer = input("İzin verilsin mi? [y/N] ").strip().lower()
-    return answer in {"y", "yes", "e", "evet"}
+    @contextmanager
+    def _paused(self) -> Iterator[None]:
+        was_live = self._live is not None
+        if was_live:
+            self._flush_text()
+            self._stop_live()
+        try:
+            yield
+        finally:
+            if was_live:
+                self._start_live()
 
-
-def show_event(event: AgentEvent) -> None:
-    """Render only compact progress markers; tool output stays in the model loop."""
-    if event.kind == "assistant_delta":
-        if console:
-            _update_live(text=str(event.data.get("text", "")))
-            return
-        text = str(event.data.get("text", ""))
+    def _flush_text(self) -> None:
+        text = self._buffer.strip()
         if text:
-            sys.stdout.write(text)
-            sys.stdout.flush()
-    elif event.kind == "decision":
-        tools = ",".join(event.data.get("selected_tools", ())) or "none"
-        if _active_live is not None:
-            _update_live(status=f"Karar verildi · {event.data.get('task_type', 'general')} · araç: {tools}")
+            console.print(assistant_block(text))
+        self._buffer = ""
+
+    # ── Tur yaşam döngüsü ──
+    def begin_turn(self) -> None:
+        self._reset()
+        console.print()
+        self._start_live()
+
+    def end_turn(self, answer: str | None = None, outcome: str = "done") -> None:
+        try:
+            self._flush_text()
+            # Yanıt akıtılmadıysa (stream yok / son adım araçsa) nihai cevabı bas.
+            if outcome == "done" and answer and not self._tail_streamed:
+                text = answer.strip()
+                if text and text not in self._shown:
+                    self._chars = max(self._chars, len(text))
+                    console.print(assistant_block(text))
+        finally:
+            self._stop_live()
+        secs = time.monotonic() - self._started
+        if outcome == "interrupted":
+            console.print(T("  ⎿ Kullanıcı tarafından kesildi\n", "warn"))
+        elif outcome == "error":
+            console.print()
+        else:
+            extra = f" · {self._tools} araç" if self._tools else ""
+            note_dim(f"  ✓ tamamlandı · {secs:.1f}s · ~{fmt_tokens(self._chars // 4)} token{extra}\n")
+
+    # ── Runtime callback: izin ──
+    def approve(self, summary: str) -> bool:
+        with self._paused():
+            body = Group(T(summary), Text(""),
+                         Text.assemble(("e", "accent"), " evet, izin ver   ", ("h", "accent"), " hayır, reddet"))
+            console.print(Panel(body, title="[warn]⚠ İzin gerekli[/]", title_align="left",
+                                border_style="yellow", box=box.ROUNDED))
+            try:
+                answer = Prompt.ask("[prompt]İzin verilsin mi?[/]", choices=["e", "h"], default="h",
+                                    case_sensitive=False, console=console)
+            except (EOFError, KeyboardInterrupt):
+                return False
+        return answer.lower() == "e"
+
+    # ── Runtime callback: event ──
+    def on_event(self, event: AgentEvent) -> None:
+        kind, data = event.kind, (event.data or {})
+
+        if kind == "assistant_delta":
+            text = str(data.get("text", ""))
+            if text:
+                self._buffer += text
+                self._shown += text
+                self._chars += len(text)
+                self._tail_streamed = True
+                self._label = "Yanıt yazıyor"
+
+        elif kind == "decision":
+            self.last_decision = dict(data)
+            if SHOW_DECISION_LINE:
+                tools = ", ".join(data.get("selected_tools", ())) or "yok"
+                self._flush_text()
+                console.print(Text.assemble(
+                    ("✻ ", "accent2"),
+                    (f"karar · {data.get('task_type', 'general')} · risk={data.get('risk_level', 'low')}"
+                     f" · araç: {tools}", "thought")))
+            self._label = "Planlıyor"
+
+        elif kind == "step":
+            self._step = f"tur {data.get('step', '?')}/{data.get('max_steps', '?')}"
+
+        elif kind == "plan":
+            self._flush_text()
+            self._tail_streamed = False
+            plan = getattr(getattr(self.runtime, "agent", None), "current_plan", None)
+            if plan and len(list(plan.display_lines())) >= PLAN_MIN_STEPS:
+                console.print(plan_panel(plan))
+            self._label = "Plan hazırlandı"
+
+        elif kind == "tool_call":
+            self._flush_text()
+            self._tail_streamed = False
+            self._tools += 1
+            name = str(data.get("name", "tool"))
+            args = next((data[k] for k in ("args", "arguments", "input", "params") if k in data), None)
+            self._pending.setdefault(name, []).append(args)
+            line = Text.assemble(("● ", "ok"), (name, "tool"))
+            if (arg := summarize_args(args)):
+                line.append(f"({arg})", style="dim")
+            console.print(line)
+            self._label = f"{name} çalışıyor"
+
+        elif kind == "tool_result":
+            self._flush_text()
+            self._tail_streamed = False
+            name = str(data.get("name", "tool"))
+            stack = self._pending.get(name)
+            args = stack.pop(0) if stack else None
+            self._show_tool_result(name, args, data.get("result", {}))
+            self._label = "Sonucu değerlendiriyor"
+
+        elif kind == "error":
+            self._flush_text()
+            detail = data.get("error") or data.get("message")
+            msg = f"sağlayıcı hatası · tur {data.get('step', '?')}" + (f" · {clip(str(detail), 90)}" if detail else "")
+            console.print(Text.assemble(("  ⚠ ", "warn"), (msg, "dim")))
+            self._label = "Yeniden deniyor"
+
+        elif kind == "model_fallback":
+            self._flush_text()
+            note_dim(f"  ↺ route modeli başarısız; varsayılan modele dönülüyor: {data.get('model', '?')}")
+
+        elif kind == "completed":
+            self._label = "Yanıt tamamlandı"
+
+    def _show_tool_result(self, name: str, args: Any, result: Any) -> None:
+        if not isinstance(result, dict):
+            result = {"result": result}
+        if result.get("error"):
+            print_result_lines([f"✘ {clip(str(result['error']), 110)}"], style="err")
             return
-        render(
-            f"[dim]⚙ karar: {event.data.get('task_type', 'general')} · "
-            f"risk={event.data.get('risk_level', 'low')} · araç={tools}[/dim]"
-        )
-    elif event.kind == "step":
-        if _active_live is not None:
-            _update_live(status=f"Agent turu {event.data.get('step', '?')}/{event.data.get('max_steps', '?')}")
-            return
-        render(f"[dim]· agent turu {event.data.get('step', '?')}/{event.data.get('max_steps', '?')}[/dim]")
-    elif event.kind == "plan":
-        if _active_live is not None:
-            _update_live(status="Görev planı oluşturuldu")
-            return
-        render("[dim]· görev planı oluşturuldu[/dim]")
-    elif event.kind == "tool_call":
-        if _active_live is not None:
-            _update_live(status=f"Araç çalışıyor · {event.data.get('name', 'tool')}")
-            return
-        render(f"[dim]→ {event.data.get('name', 'tool')}[/dim]")
-    elif event.kind == "tool_result":
-        result = event.data.get("result", {})
-        marker = "✓" if "error" not in result else "!"
-        if _active_live is not None:
-            _update_live(status=f"{marker} Araç tamamlandı · {event.data.get('name', 'tool')}")
-            return
-        render(f"[dim]{marker} {event.data.get('name', 'tool')}[/dim]")
-    elif event.kind == "error":
-        if _active_live is not None:
-            _update_live(status=f"Sağlayıcı hatası · tur {event.data.get('step', '?')}")
-            return
-        render(f"[dim][red]sağlayıcı hatası tur {event.data.get('step', '?')}[/red][/dim]")
-    elif event.kind == "model_fallback":
-        if _active_live is not None:
-            _update_live(status=f"Model değiştiriliyor · {event.data.get('model', '?')}")
-            return
-        render(f"[dim]route modeli başarısız; varsayılan modele dönülüyor: {event.data.get('model', '?')}[/dim]")
-    elif event.kind == "completed":
-        if console:
-            _update_live(status="Yanıt tamamlandı")
-            return
-        sys.stdout.write("\n")
-        sys.stdout.flush()
+        text = result_text(result)
+        lname = name.lower()
+        if text and looks_like_diff(text):
+            console.print(diff_panel(pick_arg(args, "path", "file_path", "file"), text))
+        elif any(h in lname for h in _SHELL_HINTS):
+            code = next((result[k] for k in ("exit_code", "returncode", "code") if k in result), None)
+            console.print(shell_panel(pick_arg(args, "command", "cmd"), text, code))
+        else:
+            print_result_lines(result_lines(name, text))
 
 
-def show_status(settings: Settings, runtime: DarwinRuntime) -> None:
-    skill_sources = runtime.skill_registry.source_counts()
-    source_line = ", ".join(f"{source}={count}" for source, count in skill_sources.items()) or "yok"
-    routes = runtime.agent.model_router.routes
-    route_line = ", ".join(f"{task}={model}" for task, model in sorted(routes.items())) or "tek model"
-    lines = (
-        f"provider: {settings.provider}",
-        f"model: {runtime.model}",
-        f"model routes: {route_line}",
-        f"workspace: {settings.workspace}",
-        f"memory: {runtime.memory.root}",
-        f"skills: {len(runtime.skill_registry.skills)} indexed ({source_line})",
-        f"public-apis catalog: {len(runtime.api_catalog.entries)} entries",
-        "memory records: " + ", ".join(f"{key}={value}" for key, value in runtime.memory.counts().items()),
-        f"terminal sandbox: {'on' if settings.terminal_sandbox else 'off'}",
-        f"permission mode: {settings.permission_mode}",
-        f"browser-use: {'on' if settings.browser_use else 'off'}",
-        f"task plan: {runtime.agent.current_plan.status if runtime.agent.current_plan else 'none'}",
-    )
-    if console:
-        console.print(Panel("\n".join(lines), title="Darwin status", border_style="cyan"))
-    else:
-        print("\n".join(lines))
-
-
-def switch_model(settings: Settings, runtime: DarwinRuntime) -> str:
-    models = runtime.client.list_models()
-    selected = choose_model(models)
-    save_model_to_dotenv(settings.config_path or (settings.workspace / ".env"), selected, settings.provider)
-    runtime.set_model(selected)
-    render(f"[green]Model değiştirildi:[/green] {selected}")
-    return selected
-
-
+# ───────────────────────────── Model seçimi ─────────────────────────
 def choose_model(models: list[ModelInfo]) -> str:
     if not models:
         raise RuntimeError("Sağlayıcı metin üreten bir LLM döndürmedi.")
-    print("\nModel seçin (↑/↓, Enter):")
-    values = [(model.model_id, model.display_name or model.model_id) for model in models]
+    console.print(T("\nModel seçin (↑/↓, Enter):", "accent.bold"))
+    values = [(m.model_id, m.display_name or m.model_id) for m in models]
     try:
         selected = choice("", options=values, default=values[0][0], symbol=">")
     except (EOFError, KeyboardInterrupt):
         selected = None
     if selected:
         return selected
+
+    table = data_table("#", "Model")
+    for i, m in enumerate(models, 1):
+        table.add_row(T(i), T(m.display_name or m.model_id))
+    console.print(table)
     while True:
-        raw = input("Model numarası (varsayılan 1): ").strip() or "1"
+        try:
+            raw = input("Model numarası (varsayılan 1): ").strip() or "1"
+        except (EOFError, KeyboardInterrupt):
+            raise RuntimeError("Model seçilmedi.") from None
         try:
             return models[int(raw) - 1].model_id
         except (ValueError, IndexError):
-            render("Geçersiz seçim.")
+            note_err("Geçersiz seçim.")
 
 
 def choose_saved_or_new(settings: Settings, client: Provider) -> str:
     if settings.model:
-        render(f"[green]Kayıtlı model kullanılıyor:[/green] {settings.model}")
+        note_ok(f"Kayıtlı model kullanılıyor: {settings.model}")
         return settings.model
-    models = client.list_models()
-    selected = choose_model(models)
+    selected = choose_model(client.list_models())
     save_model_to_dotenv(settings.config_path or (settings.workspace / ".env"), selected, settings.provider)
-    render(f"[green]Model .env dosyasına kaydedildi:[/green] {selected}")
+    note_ok(f"Model .env dosyasına kaydedildi: {selected}")
     return selected
 
 
-def configure_section_authorization(settings: Settings, tools: ToolRegistry, agent: Agent) -> bool:
-    """Optionally turn the configured secret into a scoped section ticket."""
+def switch_model(settings: Settings, runtime: DarwinRuntime) -> str:
+    selected = choose_model(runtime.client.list_models())
+    save_model_to_dotenv(settings.config_path or (settings.workspace / ".env"), selected, settings.provider)
+    runtime.set_model(selected)
+    note_ok(f"Model değiştirildi: {selected}")
+    return selected
+
+
+# ───────────────────────────── Section yetkilendirme ────────────────
+def configure_section_authorization(settings: Settings, tools: Any, agent: Agent) -> bool:
+    """Yapılandırılmış sırrı section-kapsamlı bir bilete çevirir."""
     if not settings.auth_secret:
         return True
     try:
         authorizer = SectionAuthorizer(settings.auth_secret)
     except AuthorizationError as exc:
-        render(f"[red]Yetkilendirme ayarı geçersiz:[/red] {exc}")
+        note_err(f"Yetkilendirme ayarı geçersiz: {exc}")
         return False
     try:
         entered = getpass("Section yetkilendirme parolası: ")
     except (EOFError, KeyboardInterrupt):
         return False
-    if not hmac.compare_digest(entered, settings.auth_secret):
-        render("[red]Yetkilendirme reddedildi.[/red]")
+    if not hmac.compare_digest(entered.encode(), settings.auth_secret.encode()):
+        note_err("Yetkilendirme reddedildi.")
         return False
     ticket = authorizer.issue(agent.session_id, tools.approval_tool_names())
     tools.authorizer = authorizer
     tools.set_section_ticket(agent.session_id, ticket)
-    render("[green]Section yetkilendirmesi etkin.[/green]")
+    note_ok("Section yetkilendirmesi etkin.")
     return True
 
 
-def analyze_only(prompt: str) -> int:
-    """Inspect the deterministic decision layer without contacting an LLM."""
-    decision = DecisionEngine().analyze(prompt)
-    print(json.dumps({
-        "task_type": decision.task_type,
-        "complexity": decision.complexity,
-        "risk_level": decision.risk_level,
-        "mode": decision.mode,
-        "selected_tools": list(decision.selected_tools),
-        "requires_approval": decision.requires_approval,
-        "network_access": decision.network_access,
-        "sandbox_required": decision.sandbox_required,
-        "memory_categories": list(decision.memory_categories),
-        "reasons": list(decision.reasons),
-    }, ensure_ascii=False, indent=2))
-    return 0
-
-
-def show_decision(runtime: DarwinRuntime, prompt: str) -> None:
-    """Render an in-session decision without contacting the provider."""
-    decision = runtime.analyze_task(prompt)
+# ───────────────────────────── LLM'siz analiz / doctor ──────────────
+def decision_payload(decision: Any, *, with_profile: bool = False) -> dict[str, Any]:
     payload = {
         "task_type": decision.task_type,
         "complexity": decision.complexity,
@@ -384,153 +643,368 @@ def show_decision(runtime: DarwinRuntime, prompt: str) -> None:
         "network_access": decision.network_access,
         "sandbox_required": decision.sandbox_required,
         "memory_categories": list(decision.memory_categories),
-        "skill_profile": decision.skill_profile,
-        "reasons": list(decision.reasons),
     }
-    render(json.dumps(payload, ensure_ascii=False, indent=2))
+    if with_profile:
+        payload["skill_profile"] = decision.skill_profile
+    payload["reasons"] = list(decision.reasons)
+    return payload
+
+
+def analyze_only(prompt: str) -> int:
+    """Çıktı script'lerde kullanılabilsin diye düz JSON basılır (rich yok)."""
+    print(json.dumps(decision_payload(DecisionEngine().analyze(prompt)), ensure_ascii=False, indent=2))
+    return 0
+
+
+def run_doctor_cli(settings: Settings) -> int:
+    diagnostics = run_doctor(settings)
+    table = data_table("", "Kontrol", "Detay")
+    for item in diagnostics:
+        table.add_row(Text("✔" if item.ok else "✘", style="ok" if item.ok else "err"),
+                      T(item.name), T(item.detail))
+    console.print(panel("Darwin doctor", table))
+    return 0 if all(i.ok for i in diagnostics) else 1
+
+
+# ───────────────────────────── Komutlar ─────────────────────────────
+COMMAND_HELP: list[tuple[str, str]] = [
+    (":status", "sağlayıcı, model, workspace, hafıza ve izin durumu"),
+    (":model", "modeli değiştir"),
+    (":clear", "yeni section başlat (bağlam ve izinler sıfırlanır)"),
+    (":reload", "skill ve public-API entegrasyonlarını yenile"),
+    (":sessions", "kayıtlı oturumlar"),
+    (":resume <id>", "oturumu sürdür"),
+    (":decision <istek>", "LLM'siz karar analizi"),
+    (":plan", "aktif görev planı"),
+    (":diff [checkpoint]", "checkpoint farkı"),
+    (":rollback <checkpoint>", "checkpoint'e geri dön"),
+    (":memory <sorgu>", "yerel hafıza araması"),
+    (":profile", "öğrenilen tercihler"),
+    (":confirm <id>", "tercihi doğrula"),
+    (":forget <id>", "tercihi unut"),
+    (":evaluations", "görev değerlendirme özeti"),
+    (":experiments", "strateji deneyleri"),
+    (":tools", "kayıtlı araçlar"),
+    (":skills", "indekslenmiş skill'ler"),
+    (":feedback iyi|kötü [not]", "geri bildirim kaydet"),
+    ("exit", "çıkış"),
+]
+
+ALIASES = {
+    ":durum": ":status", ":model-değiştir": ":model", ":temizle": ":clear", ":new": ":clear",
+    ":yenile": ":reload", ":yardım": ":help", ":oturumlar": ":sessions", ":profil": ":profile",
+    ":learned": ":profile", ":öğrenilenler": ":profile", ":unut": ":forget", ":ölçüm": ":evaluations",
+    ":metrics": ":evaluations", ":deneyler": ":experiments", ":stratejiler": ":experiments",
+    ":araçlar": ":tools", ":görev": ":plan", ":skill'ler": ":skills", ":skilller": ":skills",
+}
+
+
+class Shell:
+    """Komut yönlendirici + tur çalıştırıcı."""
+
+    def __init__(self, settings: Settings, runtime: DarwinRuntime, ui: DarwinUI) -> None:
+        self.settings, self.runtime, self.ui = settings, runtime, ui
+        self.handlers = {
+            ":help": self.cmd_help, ":status": self.cmd_status, ":model": self.cmd_model,
+            ":clear": self.cmd_clear, ":reload": self.cmd_reload, ":sessions": self.cmd_sessions,
+            ":resume": self.cmd_resume, ":decision": self.cmd_decision, ":plan": self.cmd_plan,
+            ":diff": self.cmd_diff, ":rollback": self.cmd_rollback, ":memory": self.cmd_memory,
+            ":profile": self.cmd_profile, ":confirm": self.cmd_confirm, ":forget": self.cmd_forget,
+            ":evaluations": self.cmd_evaluations, ":experiments": self.cmd_experiments,
+            ":tools": self.cmd_tools, ":skills": self.cmd_skills, ":feedback": self.cmd_feedback,
+        }
+
+    # ── yönlendirme ──
+    def handle(self, raw: str) -> str | None:
+        """None → komut değil (ajana gider) · "exit" → çık · "ok" → işlendi."""
+        low = raw.lower()
+        if low in {"exit", "quit", ":q"}:
+            return "exit"
+
+        head, _, arg = raw.partition(" ")
+        cmd = head.lower()
+        if cmd.startswith("/"):  # agent_cli.py alışkanlığı: /help == :help
+            slash = ":" + cmd[1:]
+            if ALIASES.get(slash, slash) in self.handlers:
+                cmd = slash
+        cmd = ALIASES.get(cmd, cmd)
+
+        if not cmd.startswith(":"):
+            return None
+        handler = self.handlers.get(cmd)
+        if handler is None:
+            note_err(f"Bilinmeyen komut: {cmd}  (:help)")
+            return "ok"
+        try:
+            handler(arg.strip(), raw)
+        except (OSError, KeyError, ValueError, RuntimeError, GeminiError) as exc:
+            note_err(f"Komut başarısız: {exc}")
+        return "ok"
+
+    # ── ajan turu ──
+    def run_turn(self, prompt: str) -> None:
+        self.ui.begin_turn()
+        try:
+            answer = self.runtime.run_task(prompt)
+        except KeyboardInterrupt:
+            self.ui.end_turn(outcome="interrupted")
+        except GeminiError as exc:
+            self.ui.end_turn(outcome="error")
+            note_err(f"Gemini hatası: {exc}")
+        except Exception as exc:  # noqa: BLE001
+            self.ui.end_turn(outcome="error")
+            note_err(f"Darwin hatası: {exc}")
+        else:
+            self.ui.end_turn(answer)
+
+    # ── komutlar ──
+    def cmd_help(self, arg: str, raw: str) -> None:
+        t = data_table("Komut", "Açıklama")
+        for k, v in COMMAND_HELP:
+            t.add_row(T(k), T(v))
+        console.print(panel("Komutlar", t))
+        note_dim("  /komut biçimi de kabul edilir (örn. /help).")
+
+    def cmd_status(self, arg: str, raw: str) -> None:
+        s, rt = self.settings, self.runtime
+        sources = rt.skill_registry.source_counts()
+        source_line = ", ".join(f"{k}={v}" for k, v in sources.items()) or "yok"
+        routes = rt.agent.model_router.routes
+        route_line = ", ".join(f"{k}={v}" for k, v in sorted(routes.items())) or "tek model"
+        plan = rt.agent.current_plan
+        rows = [
+            ("provider", s.provider), ("model", rt.model), ("model routes", route_line),
+            ("workspace", s.workspace), ("memory", rt.memory.root),
+            ("skills", f"{len(rt.skill_registry.skills)} indexed ({source_line})"),
+            ("public-apis catalog", f"{len(rt.api_catalog.entries)} entries"),
+            ("memory records", ", ".join(f"{k}={v}" for k, v in rt.memory.counts().items())),
+            ("terminal sandbox", "on" if s.terminal_sandbox else "off"),
+            ("permission mode", s.permission_mode),
+            ("browser-use", "on" if s.browser_use else "off"),
+            ("task plan", plan.status if plan else "none"),
+        ]
+        console.print(panel("Darwin status", kv_table(rows)))
+
+    def cmd_model(self, arg: str, raw: str) -> None:
+        try:
+            switch_model(self.settings, self.runtime)
+        except (GeminiError, RuntimeError, ValueError) as exc:
+            note_err(f"Model listesi alınamadı: {exc}")
+
+    def cmd_clear(self, arg: str, raw: str) -> None:
+        self.runtime.reset_section()
+        authorized = configure_section_authorization(self.settings, self.runtime.tools, self.runtime.agent)
+        console.clear()
+        render_welcome(self.settings, self.runtime)
+        note_ok("Yeni section başlatıldı; geçici bağlam ve izinler temizlendi.")
+        if not authorized:
+            note_warn("Yeni section yetkilendirme bileti olmadan başlatıldı.")
+
+    def cmd_reload(self, arg: str, raw: str) -> None:
+        skills, apis = self.runtime.reload_integrations()
+        note_ok(f"Entegrasyonlar yenilendi: {skills} skill, {apis} public API")
+
+    def cmd_sessions(self, arg: str, raw: str) -> None:
+        sessions = self.runtime.sessions.list()
+        if not sessions:
+            return note_dim("Kayıtlı session yok.")
+        t = data_table("Session", "Model", "Güncelleme")
+        for s in sessions:
+            t.add_row(T(s["session_id"]), T(s["model"]), T(s["updated_at"], "dim"))
+        console.print(panel("Oturumlar", t))
+
+    def cmd_resume(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :resume <session>")
+        self.runtime.agent.resume_session(arg)
+        if configure_section_authorization(self.settings, self.runtime.tools, self.runtime.agent):
+            note_ok("Session sürdürüldü.")
+        else:
+            note_warn("Session sürdürüldü; yeni section bileti olmadan başlatıldı.")
+
+    def cmd_decision(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :decision <istek>")
+        payload = decision_payload(self.runtime.analyze_task(arg), with_profile=True)
+        syn = Syntax(json.dumps(payload, ensure_ascii=False, indent=2), "json",
+                     theme="ansi_dark", background_color="default")
+        console.print(panel("Karar analizi", syn))
+
+    def cmd_plan(self, arg: str, raw: str) -> None:
+        plan = self.runtime.agent.current_plan
+        console.print(plan_panel(plan, detailed=True)) if plan else note_dim("Aktif görev planı yok.")
+
+    def cmd_diff(self, arg: str, raw: str) -> None:
+        checkpoint_id = arg or self.runtime.tools._last_checkpoint
+        if not checkpoint_id:
+            return note_dim("Henüz checkpoint yok.")
+        res = self.runtime.tools.execute("checkpoint_diff", {"checkpoint_id": checkpoint_id},
+                                         session_id=self.runtime.agent.session_id)
+        text = str(res.get("result", res.get("error", "Diff alınamadı.")))
+        console.print(diff_panel(str(checkpoint_id)[:8], text) if looks_like_diff(text) else T(text))
+
+    def cmd_rollback(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :rollback <checkpoint>")
+        res = self.runtime.tools.execute("rollback_checkpoint", {"checkpoint_id": arg},
+                                         session_id=self.runtime.agent.session_id)
+        console.print(T(res.get("result", res.get("error", "Rollback başarısız."))))
+
+    def cmd_memory(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory <sorgu>")
+        context = self.runtime.memory.context_for(arg)
+        console.print(panel("Hafıza", T(context)) if context else T("Yerel hafızada eşleşen kayıt bulunamadı.", "dim"))
+
+    def cmd_profile(self, arg: str, raw: str) -> None:
+        values = self.runtime.profile.list()
+        if not values:
+            return note_dim("Darwin henüz kalıcı bir kullanıcı/proje tercihi öğrenmedi.")
+        t = data_table("ID", "Anahtar", "Değer", "Kapsam", "Güven")
+        for v in values:
+            t.add_row(T(str(v["id"])[:8]), T(v["key"]), T(v["value"]), T(v["scope"], "dim"),
+                      T(f"{v['confidence']:.2f}", "dim"))
+        console.print(panel("Darwin profili", t))
+
+    def _profile_update(self, raw: str, action: str) -> None:
+        parts = raw.split(maxsplit=1)
+        if len(parts) != 2:
+            return note_dim(f"Kullanım: :{action} <tercih-id>")
+        if action == "confirm":
+            self.runtime.profile.confirm(parts[1].strip())
+            note_ok("Tercih doğrulandı ve aktif hale getirildi.")
+        else:
+            self.runtime.profile.forget(parts[1].strip())
+            note_ok("Tercih unutuldu.")
+
+    def cmd_confirm(self, arg: str, raw: str) -> None:
+        self._profile_update(raw, "confirm")
+
+    def cmd_forget(self, arg: str, raw: str) -> None:
+        self._profile_update(raw, "forget")
+
+    def cmd_evaluations(self, arg: str, raw: str) -> None:
+        s = self.runtime.evaluations.summary()
+        filled = int(20 * s["success_rate"])
+        bar = Text.assemble(("█" * filled, "ok"), ("░" * (20 - filled), "muted"), f"  {s['success_rate']:.0%}")
+        body = Group(kv_table([("toplam", s["total"]), ("başarılı", s["successes"]), ("başarısız", s["failures"])]),
+                     Text(""), bar)
+        console.print(panel("Görev değerlendirmeleri", body))
+
+    def cmd_experiments(self, arg: str, raw: str) -> None:
+        values = self.runtime.experiments.list()
+        if not values:
+            return note_dim("Henüz strateji deneyi yok.")
+        t = data_table("ID", "Ad", "Durum", "Kanıt", "Skor")
+        for v in values:
+            t.add_row(T(str(v["id"])[:8]), T(v["name"]), T(v["status"]), T(v["evidence"], "dim"),
+                      T(f"{v['score']:.2f}", "dim"))
+        console.print(panel("Strateji deneyleri", t))
+
+    def cmd_tools(self, arg: str, raw: str) -> None:
+        decls = self.runtime.tools.declarations()
+        if not decls:
+            return note_dim("Kayıtlı araç yok.")
+        t = data_table("Araç", "Açıklama")
+        for d in decls:
+            t.add_row(T(d["name"], "tool"), T(d["description"]))
+        console.print(panel("Araçlar", t))
+
+    def cmd_skills(self, arg: str, raw: str) -> None:
+        skills = self.runtime.skill_registry.skills
+        if not skills:
+            return note_dim("İndekslenmiş skill yok.")
+        t = data_table("Skill", "Kaynak", "Açıklama")
+        for s in skills:
+            t.add_row(T(s.name), T(s.source, "dim"), T(clip(s.description, 90)))
+        console.print(panel("Skill'ler", t))
+
+    def cmd_feedback(self, arg: str, raw: str) -> None:
+        parts = raw.split(maxsplit=2)
+        if len(parts) < 2 or parts[1].lower() not in {"iyi", "kötü", "good", "bad", "+", "-"}:
+            return note_dim("Kullanım: :feedback iyi|kötü [not]")
+        positive = parts[1].lower() in {"iyi", "good", "+"}
+        note = parts[2] if len(parts) > 2 else (
+            "Kullanıcı görevi başarılı buldu." if positive else "Kullanıcı görevi başarısız buldu.")
+        self.runtime.memory.save_feedback(self.runtime.agent.session_id, note, positive=positive,
+                                          decision=self.runtime.agent.last_decision)
+        note_ok("Geri bildirim yerel strateji hafızasına kaydedildi.")
+
+
+# ───────────────────── Eski UI yardımcıları için uyumluluk ─────────
+def show_event(event: AgentEvent) -> None:
+    """Compatibility adapter; production flow uses ``DarwinUI.on_event``."""
+    if event.kind in {"assistant_delta", "completed"}:
+        return
+    data = event.data or {}
+    if event.kind == "decision":
+        tools = ",".join(data.get("selected_tools", ())) or "none"
+        note_dim(f"✻ karar: {data.get('task_type', 'general')} · risk={data.get('risk_level', 'low')} · araç={tools}")
+    elif event.kind == "step":
+        note_dim(f"· agent turu {data.get('step', '?')}/{data.get('max_steps', '?')}")
+    elif event.kind == "plan":
+        note_dim("· görev planı oluşturuldu")
+    elif event.kind == "tool_call":
+        console.print(Text.assemble(("● ", "ok"), (str(data.get("name", "tool")), "tool")))
+    elif event.kind == "tool_result":
+        note_dim(f"⎿ {data.get('name', 'tool')} tamamlandı")
+    elif event.kind == "error":
+        note_warn(f"sağlayıcı hatası · tur {data.get('step', '?')}")
+    elif event.kind == "model_fallback":
+        note_dim(f"↺ varsayılan modele dönülüyor: {data.get('model', '?')}")
+
+
+def show_decision(runtime: DarwinRuntime, prompt: str) -> None:
+    console.print(Syntax(json.dumps(decision_payload(runtime.analyze_task(prompt), with_profile=True),
+                                  ensure_ascii=False, indent=2), "json", theme="ansi_dark"))
 
 
 def show_memory(runtime: DarwinRuntime, query: str) -> None:
-    """Inspect deterministic local memory retrieval without an LLM call."""
     context = runtime.memory.context_for(query)
-    render(context or "Yerel hafızada eşleşen kayıt bulunamadı.")
-
-
-def show_profile(runtime: DarwinRuntime) -> None:
-    values = runtime.profile.list()
-    if not values:
-        render("Darwin henüz kalıcı bir kullanıcı/proje tercihi öğrenmedi.")
-        return
-    lines = [
-        f"- {item['id'][:8]} · {item['key']}={item['value']} · {item['scope']} · confidence={item['confidence']:.2f}"
-        for item in values
-    ]
-    render("Darwin profili:\n" + "\n".join(lines))
-
-
-def show_evaluations(runtime: DarwinRuntime) -> None:
-    summary = runtime.evaluations.summary()
-    render(
-        f"Görev değerlendirmeleri: toplam={summary['total']}, başarılı={summary['successes']}, "
-        f"başarısız={summary['failures']}, başarı_oranı={summary['success_rate']:.0%}"
-    )
-
-
-def show_experiments(runtime: DarwinRuntime) -> None:
-    values = runtime.experiments.list()
-    if not values:
-        render("Henüz strateji deneyi yok.")
-        return
-    render("Darwin strateji deneyleri:\n" + "\n".join(
-        f"- {item['id'][:8]} · {item['name']} · {item['status']} · evidence={item['evidence']} · score={item['score']:.2f}"
-        for item in values
-    ))
-
-
-def update_profile(runtime: DarwinRuntime, raw: str, action: str) -> None:
-    parts = raw.split(maxsplit=1)
-    if len(parts) != 2:
-        render(f"Kullanım: :{action} <tercih-id>")
-        return
-    try:
-        if action == "confirm":
-            runtime.profile.confirm(parts[1].strip())
-            render("Tercih doğrulandı ve aktif hale getirildi.")
-        else:
-            runtime.profile.forget(parts[1].strip())
-            render("Tercih unutuldu.")
-    except (KeyError, OSError, ValueError) as exc:
-        render(f"Profil güncellenemedi: {exc}")
+    console.print(T(context or "Yerel hafızada eşleşen kayıt bulunamadı.", "dim"))
 
 
 def show_tools(runtime: DarwinRuntime) -> None:
-    """Show registered tool names and descriptions without contacting an LLM."""
     declarations = runtime.tools.declarations()
-    if not declarations:
-        render("Kayıtlı araç yok.")
-        return
-    lines = [f"- {item['name']}: {item['description']}" for item in declarations]
-    render("Kullanılabilir araçlar:\n" + "\n".join(lines))
+    table = data_table("Araç", "Açıklama")
+    for item in declarations:
+        table.add_row(T(item["name"], "tool"), T(item.get("description", "")))
+    console.print(panel("Araçlar", table) if declarations else T("Kayıtlı araç yok.", "dim"))
 
 
 def show_skills(runtime: DarwinRuntime) -> None:
-    """Show indexed external skill metadata without loading skill bodies."""
     skills = runtime.skill_registry.skills
-    if not skills:
-        render("İndekslenmiş skill yok.")
-        return
-    lines = [f"- {skill.name} ({skill.source}): {skill.description}" for skill in skills]
-    render("İndekslenmiş skill'ler:\n" + "\n".join(lines))
+    table = data_table("Skill", "Kaynak", "Açıklama")
+    for skill in skills:
+        table.add_row(T(skill.name), T(skill.source, "dim"), T(skill.description))
+    console.print(panel("Skill'ler", table) if skills else T("İndekslenmiş skill yok.", "dim"))
 
 
-def show_plan(runtime: DarwinRuntime) -> None:
-    plan = runtime.agent.current_plan
-    if not plan:
-        render("Aktif görev planı yok.")
-        return
-    render(
-        f"Plan {plan.status} ({plan.id[:8]}):\n"
-        + "\n".join(plan.display_lines())
-    )
+def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
+    """Compatibility name for the new template-backed welcome screen."""
+    render_welcome(settings, runtime)
 
 
-def show_checkpoint_diff(runtime: DarwinRuntime, checkpoint_id: str | None = None) -> None:
-    checkpoint_id = checkpoint_id or runtime.tools._last_checkpoint
-    if not checkpoint_id:
-        render("Henüz checkpoint yok.")
-        return
-    result = runtime.tools.execute("checkpoint_diff", {"checkpoint_id": checkpoint_id}, session_id=runtime.agent.session_id)
-    render(result.get("result", result.get("error", "Diff alınamadı.")))
-
-
-def show_sessions(runtime: DarwinRuntime) -> None:
-    sessions = runtime.sessions.list()
-    if not sessions:
-        render("Kayıtlı session yok.")
-        return
-    render("\n".join(f"- {item['session_id']} · {item['model']} · {item['updated_at']}" for item in sessions))
-
-
-def rollback_checkpoint(runtime: DarwinRuntime, checkpoint_id: str) -> None:
-    result = runtime.tools.execute("rollback_checkpoint", {"checkpoint_id": checkpoint_id}, session_id=runtime.agent.session_id)
-    render(result.get("result", result.get("error", "Rollback başarısız.")))
-
-
-def save_feedback(runtime: DarwinRuntime, raw: str) -> None:
-    parts = raw.split(maxsplit=2)
-    if len(parts) < 2 or parts[1].lower() not in {"iyi", "kötü", "good", "bad", "+", "-"}:
-        render("Kullanım: :feedback iyi|kötü [not]")
-        return
-    positive = parts[1].lower() in {"iyi", "good", "+"}
-    note = parts[2] if len(parts) > 2 else ("Kullanıcı görevi başarılı buldu." if positive else "Kullanıcı görevi başarısız buldu.")
-    runtime.memory.save_feedback(
-        runtime.agent.session_id,
-        note,
-        positive=positive,
-        decision=runtime.agent.last_decision,
-    )
-    render("[green]Geri bildirim yerel strateji hafızasına kaydedildi.[/green]")
+# ───────────────────────────── Giriş noktası ────────────────────────
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(prog="darwin", description="Darwin coding agent")
+    p.add_argument("--workspace", type=Path, help="Aktif proje klasörü (varsayılan: mevcut klasör)")
+    p.add_argument("--no-sandbox", action="store_true", help="Terminal sandboxını bu çalıştırmada kapat")
+    p.add_argument("--read-only", action="store_true", help="Dosya yazma, terminal ve browser işlemlerini reddet")
+    p.add_argument("--analyze", metavar="PROMPT", help="LLM çağırmadan karar mekanizmasını analiz et")
+    p.add_argument("--doctor", action="store_true", help="API çağrısı yapmadan yerel kurulumu denetle")
+    p.add_argument("prompt", nargs="?", help="Tek seferlik görev")
+    return p
 
 
 def main() -> int:
+    args = build_parser().parse_args()
     try:
-        parser = argparse.ArgumentParser(prog="darwin", description="Darwin coding agent")
-        parser.add_argument("--workspace", type=Path, help="Aktif proje klasörü (varsayılan: mevcut klasör)")
-        parser.add_argument("--no-sandbox", action="store_true", help="Terminal sandboxını bu çalıştırmada kapat")
-        parser.add_argument("--read-only", action="store_true", help="Dosya yazma, terminal ve browser işlemlerini reddet")
-        parser.add_argument("--analyze", metavar="PROMPT", help="LLM çağırmadan karar mekanizmasını analiz et")
-        parser.add_argument("--doctor", action="store_true", help="API çağrısı yapmadan yerel kurulumu denetle")
-        parser.add_argument("prompt", nargs="?", help="Tek seferlik görev")
-        args = parser.parse_args()
         if args.analyze:
             return analyze_only(args.analyze)
         settings = Settings.from_environment(args.workspace or Path.cwd())
         if args.doctor:
-            diagnostics = run_doctor(settings)
-            for item in diagnostics:
-                marker = "OK" if item.ok else "FAIL"
-                render(f"[{marker}] {item.name}: {item.detail}")
-            return 0 if all(item.ok for item in diagnostics) else 1
+            return run_doctor_cli(settings)
         if args.no_sandbox:
             settings = replace(settings, terminal_sandbox=False)
         if args.read_only:
@@ -538,135 +1012,51 @@ def main() -> int:
         client = create_provider(settings)
         model = choose_saved_or_new(settings, client)
     except (RuntimeError, GeminiError, ValueError) as exc:
-        render(f"[red]Hata:[/red] {exc}")
+        note_err(f"Hata: {exc}")
         return 1
 
-    runtime = DarwinRuntime(settings, client, model, approve, show_event)
+    ui = DarwinUI()
+    runtime = DarwinRuntime(settings, client, model, ui.approve, ui.on_event)
+    ui.bind(runtime)
     if not configure_section_authorization(settings, runtime.tools, runtime.agent):
         return 1
-    show_startup_dashboard(settings, runtime)
-    session = PromptSession()
-    pending_prompt = args.prompt
-    one_shot = args.prompt is not None
+
+    render_welcome(settings, runtime)
+    shell = Shell(settings, runtime, ui)
+    session = PromptSession(style=PT_STYLE)
+    pending = args.prompt
+    one_shot = pending is not None
+
     while True:
         try:
-            if console and pending_prompt is None:
-                render_statusbar(settings, runtime)
-                console.print(Rule(style="grey30"))
-            prompt = pending_prompt if pending_prompt is not None else session.prompt("\n❯ ").strip()
-            pending_prompt = None
-        except (EOFError, KeyboardInterrupt):
-            print()
-            break
-        if not prompt:
-            continue
-        if prompt.lower() in {"exit", "quit", ":q"}:
-            break
-        if prompt.lower() in {":status", ":durum"}:
-            show_status(settings, runtime)
-            continue
-        if prompt.lower() in {":model", ":model-değiştir"}:
-            try:
-                model = switch_model(settings, runtime)
-            except (GeminiError, RuntimeError, ValueError) as exc:
-                render(f"[red]Model listesi alınamadı:[/red] {exc}")
-            continue
-        if prompt.lower() in {":clear", ":temizle", ":new"}:
-            runtime.reset_section()
-            if not configure_section_authorization(settings, runtime.tools, runtime.agent):
-                render("[yellow]Yeni section yetkilendirme bileti olmadan başlatıldı.[/yellow]")
-            render("[green]Yeni section başlatıldı; geçici bağlam ve izinler temizlendi.[/green]")
-            continue
-        if prompt.lower() in {":reload", ":yenile"}:
-            skills, apis = runtime.reload_integrations()
-            render(f"[green]Entegrasyonlar yenilendi:[/green] {skills} skill, {apis} public API")
-            continue
-        if prompt.lower() in {":help", ":yardım"}:
-            render("Komutlar: :status, :model, :clear, :reload, :sessions, :resume <session>, :decision <istek>, :plan, :diff [checkpoint], :rollback <checkpoint>, :memory <sorgu>, :profile, :evaluations, :tools, :skills, :feedback iyi|kötü [not], :help, exit")
-            continue
-        if prompt.lower() in {":sessions", ":oturumlar"}:
-            show_sessions(runtime)
-            continue
-        if prompt.lower().startswith(":resume "):
-            try:
-                runtime.agent.resume_session(prompt.split(" ", 1)[1].strip())
-                if not configure_section_authorization(settings, runtime.tools, runtime.agent):
-                    render("[yellow]Session sürdürüldü; yeni section bileti olmadan başlatıldı.[/yellow]")
-                else:
-                    render("[green]Session sürdürüldü.[/green]")
-            except (OSError, ValueError, RuntimeError) as exc:
-                render(f"[red]Session sürdürülemedi:[/red] {exc}")
-            continue
-        if prompt.lower().startswith(":decision "):
-            show_decision(runtime, prompt.split(" ", 1)[1].strip())
-            continue
-        if prompt.lower().startswith(":memory "):
-            show_memory(runtime, prompt.split(" ", 1)[1].strip())
-            continue
-        if prompt.lower() in {":profile", ":profil", ":learned", ":öğrenilenler"}:
-            show_profile(runtime)
-            continue
-        if prompt.lower().startswith(":confirm "):
-            update_profile(runtime, prompt, "confirm")
-            continue
-        if prompt.lower().startswith(":forget ") or prompt.lower().startswith(":unut "):
-            update_profile(runtime, prompt, "forget")
-            continue
-        if prompt.lower() in {":evaluations", ":ölçüm", ":metrics"}:
-            show_evaluations(runtime)
-            continue
-        if prompt.lower() in {":experiments", ":deneyler", ":stratejiler"}:
-            show_experiments(runtime)
-            continue
-        if prompt.lower() in {":tools", ":araçlar"}:
-            show_tools(runtime)
-            continue
-        if prompt.lower() in {":plan", ":görev"}:
-            show_plan(runtime)
-            continue
-        if prompt.lower() == ":diff" or prompt.lower().startswith(":diff "):
-            show_checkpoint_diff(runtime, prompt.split(" ", 1)[1].strip() if " " in prompt else None)
-            continue
-        if prompt.lower().startswith(":rollback "):
-            rollback_checkpoint(runtime, prompt.split(" ", 1)[1].strip())
-            continue
-        if prompt.lower() in {":skills", ":skill'ler", ":skilller"}:
-            show_skills(runtime)
-            continue
-        if prompt.lower().startswith(":feedback"):
-            save_feedback(runtime, prompt)
-            continue
-        try:
-            if console:
-                global _active_live, _live_text, _live_status, _live_final
-                _live_text = ""
-                _live_status = "Darwin düşünüyor..."
-                _live_final = False
-                with Live(
-                    _live_render(),
-                    console=console,
-                    refresh_per_second=12,
-                    transient=False,
-                ) as live:
-                    _active_live = live
-                    try:
-                        answer = runtime.run_task(prompt)
-                        _live_text = answer
-                        _live_status = "Yanıt tamamlandı"
-                        _live_final = True
-                        live.update(_live_render(), refresh=True)
-                    finally:
-                        _active_live = None
+            if pending is None:
+                render_statusbar(settings, runtime, ui.last_decision)
+                console.print(Rule(style="muted"))
+                raw = session.prompt(
+                    [("class:prompt", "❯ ")],
+                    placeholder=[("class:placeholder", "bir görev yaz · :help")],
+                ).strip()
             else:
-                print(runtime.run_task(prompt))
-        except GeminiError as exc:
-            render(f"[red]Gemini hatası:[/red] {exc}")
-        except Exception as exc:
-            render(f"[red]Darwin hatası:[/red] {exc}")
+                raw, pending = pending.strip(), None
+        except EOFError:
+            note_dim("\nGörüşürüz 👋")
+            break
+        except KeyboardInterrupt:
+            note_dim("  (çıkmak için Ctrl+D veya exit)")
+            continue
+
+        if not raw:
+            continue
+        outcome = shell.handle(raw)
+        if outcome == "exit":
+            note_dim("Görüşürüz 👋")
+            break
+        if outcome is None:
+            shell.run_turn(raw)
         if one_shot:
-            return 0
+            break
     return 0
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    raise SystemExit(main())
