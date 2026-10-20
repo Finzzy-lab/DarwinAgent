@@ -91,3 +91,13 @@ Her sürüm artırımında aşağıdakiler kontrol edilmelidir:
 5. CLI banner/status metinleri
 6. bu dosyanın yeni sürüm bölümü
 7. test, compileall ve `git diff --check`
+
+### v0.6.2 — agent_cli.py şablonunun ana CLI tasarımı olması
+
+Ana tema, eski `cli/ui.py` startup görünümünü bırakıp `agent_cli.py` içindeki
+Rich tasarım dilini Darwin backend’ine taşımaktır:
+
+- template tabanlı welcome paneli ve statusbar
+- template tabanlı Rich renk teması, rule, spinner ve canlı yanıt başlığı
+- gerçek DarwinRuntime event’lerinin template görünümüne bağlanması
+- `agent_cli.py` sürümünün Darwin sürüm çizgisine alınması

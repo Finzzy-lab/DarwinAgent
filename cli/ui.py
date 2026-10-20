@@ -21,6 +21,7 @@ try:
     from rich.markdown import Markdown
     from rich.panel import Panel
     from rich.rule import Rule
+    from rich.spinner import Spinner
     from rich.table import Table
     from rich.text import Text
     from rich.theme import Theme
@@ -39,7 +40,7 @@ from core.runtime import DarwinRuntime
 from core.doctor import run_doctor
 
 
-DARWIN_VERSION = "0.6.1"
+DARWIN_VERSION = "0.6.2"
 ACCENT = "#33d6c9"
 ACCENT_2 = "#8a63d2"
 
@@ -60,13 +61,18 @@ _live_status = "Darwin düşünüyor..."
 _live_final = False
 
 def _live_render():
-    """Build the compact live response view used while a task is running."""
+    """Render the agent_cli.py response surface with real Darwin events."""
+    header = Text.assemble(("● ", "accent2"), ("Darwin-Agent", "bold accent"))
     if _live_final:
-        body = Markdown(_live_text or "_(Boş yanıt)_")
-        title = "[bold bright_cyan]Darwin · yanıt[/bold bright_cyan]"
+        body = Group(header, Markdown(_live_text or "_(Boş yanıt)_"))
+        title = f"[accent]Darwin-Agent[/] [dim]v{DARWIN_VERSION}[/]"
     else:
-        body = Text(_live_text or _live_status, style="white" if _live_text else "dim")
-        title = "[bold bright_cyan]Darwin · canlı çalışma[/bold bright_cyan]"
+        body = Group(
+            header,
+            Spinner("dots", style="accent"),
+            Text(_live_text or _live_status, style="white" if _live_text else "dim"),
+        )
+        title = f"[accent]Darwin-Agent[/] [dim]v{DARWIN_VERSION} · working[/]"
     return Panel(
         body,
         title=title,
@@ -117,7 +123,7 @@ def render_statusbar(settings: Settings, runtime: DarwinRuntime) -> None:
 
 
 def render_welcome(settings: Settings, runtime: DarwinRuntime) -> None:
-    """Render the template's welcome layout using Darwin's live backend data."""
+    """Render agent_cli.py's welcome layout using Darwin's live backend data."""
     tools = runtime.tools.declarations()
     tool_names = ", ".join(str(item["name"]) for item in tools) or "yok"
     if len(tool_names) > 90:
@@ -146,8 +152,8 @@ def render_welcome(settings: Settings, runtime: DarwinRuntime) -> None:
     info.add_row("Memory", f"{sum(runtime.memory.counts().values())} kayıt · local")
 
     left = Group(
-        Text("Darwin-Agent", style="bold accent"),
-        Text(f"v{DARWIN_VERSION} · evolve · learn · build", style="dim"),
+        Text(f"Darwin-Agent v{DARWIN_VERSION}", style="bold accent"),
+        Text(f"{runtime.model} · {settings.provider}", style="dim"),
         Text(""),
         info,
     )
