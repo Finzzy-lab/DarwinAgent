@@ -225,7 +225,7 @@ class PermissionPolicyTests(unittest.TestCase):
             registry = ToolRegistry(Path(directory), lambda _: True, browser_runner=runner)
             self.assertEqual(
                 registry.approval_tool_names(),
-                ("write_file", "edit_file", "run_terminal", "run_tests", "rollback_checkpoint", "create_worktree", "remove_worktree", "create_branch", "commit_changes", "browser_task"),
+                ("write_file", "edit_file", "run_terminal", "run_tests", "rollback_checkpoint", "create_worktree", "remove_worktree", "create_branch", "commit_changes", "create_pull_request", "browser_task"),
             )
 
     def test_starting_new_session_discards_old_ticket(self):

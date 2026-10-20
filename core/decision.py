@@ -51,6 +51,7 @@ class DecisionEngine:
         has_browser = bool(re.search(r"tarayıcı|browser|web sitesi|siteye gir|sayfayı aç|browse", text))
         has_parallel = bool(re.search(r"worktree|paralel|izole görev|ayrı branch|ayrı dal", text))
         has_git_workflow = bool(re.search(r"branch|commit|pull request|pr |github|git kaydet", text))
+        has_pull_request = bool(re.search(r"pull request|pr aç|github.*pr|merge request", text))
         multi_step = bool(re.search(r"ve sonra|ardından|sonra|hem .* hem|and then|after that", text))
 
         if has_file or has_write or has_terminal:
@@ -80,6 +81,9 @@ class DecisionEngine:
         if has_git_workflow:
             tools.extend(("create_branch", "commit_changes"))
             reasons.append("yerel Git teslim akışı tespit edildi")
+        if has_pull_request:
+            tools.append("create_pull_request")
+            reasons.append("uzak PR oluşturma isteği tespit edildi")
 
         complexity = 15
         complexity += 25 if has_file else 0

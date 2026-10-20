@@ -35,6 +35,9 @@ Headless kullanım için `core.sdk.DarwinSDK`, araç entegrasyonu için transpor
 bulunur. Paralel işler Git worktree izolasyonu kullanabilir.
 MCP host bağlantısı için `darwin-mcp --workspace <klasör>` newline-delimited
 JSON-RPC stdio sunucusunu başlatır; stdio modu varsayılan olarak salt-okumadır.
+VS Code entegrasyonu [integrations/vscode](integrations/vscode) altındadır.
+PR oluşturma `gh` CLI üzerinden yapılır ve Darwin onayı olmadan uzak depoya
+işlem göndermez.
 Session kayıtları yerelde tutulur; `:sessions` ile listelenir ve `:resume <id>`
 ile sürdürülebilir.
 Paralel veya uzun süren görevler için karar kapsamına alınan Git worktree

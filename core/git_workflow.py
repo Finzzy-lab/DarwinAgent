@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -39,3 +40,20 @@ class GitWorkflow:
 
     def log(self, limit: int = 20) -> str:
         return self._run(["log", f"-{max(1, min(int(limit), 100))}", "--oneline", "--decorate"])
+
+    def create_pull_request(self, title: str, body: str = "", base: str = "main", head: str = "") -> str:
+        """Create a PR through the authenticated gh CLI; never pushes silently."""
+        if not shutil.which("gh"):
+            raise RuntimeError("Pull request için gh CLI bulunamadı.")
+        title = str(title).strip()[:200]
+        body = str(body).strip()[:10_000]
+        if not title:
+            raise ValueError("Pull request başlığı boş olamaz.")
+        args = ["gh", "pr", "create", "--title", title, "--body", body, "--base", str(base)]
+        if head:
+            args.extend(("--head", str(head)))
+        completed = subprocess.run(args, cwd=self.workspace, text=True, capture_output=True, timeout=120, check=False)
+        output = (completed.stdout + completed.stderr).strip()
+        if completed.returncode != 0:
+            raise RuntimeError(output[-4000:])
+        return output

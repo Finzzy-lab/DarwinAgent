@@ -297,6 +297,11 @@ class ToolRegistry:
             {"type": "object", "properties": {"message": {"type": "string"}, "paths": {"type": "array", "items": {"type": "string"}}}, "required": ["message"]},
             self.commit_changes,
         ))
+        self.register(Tool(
+            "create_pull_request", "Authenticated gh CLI ile PR oluşturur; ağ ve uzak depo etkisi için onay gerekir.",
+            {"type": "object", "properties": {"title": {"type": "string"}, "body": {"type": "string"}, "base": {"type": "string"}, "head": {"type": "string"}}, "required": ["title"]},
+            self.create_pull_request,
+        ))
         if self.browser_runner:
             self.register(Tool(
                 "browser_task",
@@ -342,6 +347,9 @@ class ToolRegistry:
 
     def commit_changes(self, message: str, paths: list[str] | None = None) -> str:
         return self.git_workflow.commit(message, paths)
+
+    def create_pull_request(self, title: str, body: str = "", base: str = "main", head: str = "") -> str:
+        return self.git_workflow.create_pull_request(title, body, base, head)
 
     def read_file(self, path: str) -> str:
         target = self._path(path)

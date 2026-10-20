@@ -62,6 +62,10 @@ path politikalarını koruyarak MCP-style `tools/list` ve `tools/call` işlemler
 uygular. `BenchmarkRunner`, model veya provider değişikliklerini aynı görev
 setinde karşılaştırmak için kullanılabilir.
 
+VS Code extension aktif workspace üzerinde aynı CLI/SDK akışını çalıştırır.
+`create_pull_request` yalnızca `gh` CLI mevcutsa ve ToolRegistry onayı
+verilmişse uzak PR oluşturur; push işlemi örtük değildir.
+
 Bu yaklaşım Darwin'ın kullanıcıya uyum sağlamasını mümkün kılar; ancak prompt
 injection, yanlış çıkarım veya tek seferlik davranışların kalıcı kurala
 dönüşmesini engeller.
