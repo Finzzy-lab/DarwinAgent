@@ -146,3 +146,14 @@ giriş/adaptör katmanı olarak bırakmaktır:
 - `main.py`, `cli/main.py` ve test importlarının güncellenmesi
 - `ui` paketinin dağıtıma eklenmesi
 - web UI dosyalarıyla CLI UI dosyalarının adlandırma çakışmasının kaldırılması
+
+### v0.6.7 — Eski CLI paketinin kaldırılması ve Shell komutlarının düzeltilmesi
+
+Ana tema, tek kanonik CLI paketine geçmek ve başlangıçta `cmd_help` nedeniyle
+oluşan çöküşü gidermektir:
+
+- eski `cli/` paketi kaldırıldı
+- `darwin` ve `darwin-mcp` giriş noktaları `ui` paketine taşındı
+- MCP stdio giriş noktası `ui/mcp.py` altında korundu
+- `Shell` komut metodlarının yanlış sınıfa girintilenmesi düzeltildi
+- CLI hedefli kontroller doğrulandı; tam test paketi bu sürümde çalıştırılmadı

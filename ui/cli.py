@@ -61,7 +61,7 @@ from core.provider_factory import create_provider
 from core.runtime import DarwinRuntime
 
 # ───────────────────────────── Ayarlar ──────────────────────────────
-DARWIN_VERSION = "0.6.6"
+DARWIN_VERSION = "0.6.7"
 ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
 ACCENT_2 = "#8a63d2"   # ikincil renk
 
@@ -775,32 +775,6 @@ class Shell:
             self._turn_lock.release()
 
 
-class InterruptExitGuard:
-    """Require a second Ctrl+C within a short window before exiting."""
-
-    WINDOW_SECONDS = 3.0
-
-    def __init__(self) -> None:
-        self._deadline = 0.0
-
-    def press(self) -> bool:
-        now = time.monotonic()
-        if now <= self._deadline:
-            self._deadline = 0.0
-            return True
-        self._deadline = now + self.WINDOW_SECONDS
-        note_warn("İstek iptal edildi. Çıkmak için 3 saniye içinde tekrar Ctrl+C yapın.")
-        return False
-
-    def expire(self) -> None:
-        if self._deadline and time.monotonic() > self._deadline:
-            self._deadline = 0.0
-
-    @property
-    def waiting(self) -> bool:
-        self.expire()
-        return self._deadline > 0
-
     # ── komutlar ──
     def cmd_help(self, arg: str, raw: str) -> None:
         t = data_table("Komut", "Açıklama")
@@ -973,6 +947,33 @@ class InterruptExitGuard:
         self.runtime.memory.save_feedback(self.runtime.agent.session_id, note, positive=positive,
                                           decision=self.runtime.agent.last_decision)
         note_ok("Geri bildirim yerel strateji hafızasına kaydedildi.")
+
+
+class InterruptExitGuard:
+    """Require a second Ctrl+C within a short window before exiting."""
+
+    WINDOW_SECONDS = 3.0
+
+    def __init__(self) -> None:
+        self._deadline = 0.0
+
+    def press(self) -> bool:
+        now = time.monotonic()
+        if now <= self._deadline:
+            self._deadline = 0.0
+            return True
+        self._deadline = now + self.WINDOW_SECONDS
+        note_warn("İstek iptal edildi. Çıkmak için 3 saniye içinde tekrar Ctrl+C yapın.")
+        return False
+
+    def expire(self) -> None:
+        if self._deadline and time.monotonic() > self._deadline:
+            self._deadline = 0.0
+
+    @property
+    def waiting(self) -> bool:
+        self.expire()
+        return self._deadline > 0
 
 
 # ───────────────────── Eski UI yardımcıları için uyumluluk ─────────
