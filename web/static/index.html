@@ -1,0 +1,53 @@
+<!doctype html>
+<html lang="tr">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Darwin-Agent</title>
+  <style>
+    :root { color-scheme: dark; --bg:#111418; --panel:#191e24; --line:#2b333d; --text:#e6edf3; --muted:#87919d; --cyan:#33d6c9; --purple:#8a63d2; --red:#f07178; }
+    * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px ui-monospace,SFMono-Regular,Menlo,monospace; }
+    header { height:56px; display:flex; align-items:center; justify-content:space-between; padding:0 22px; border-bottom:1px solid var(--line); background:#0d1013; }
+    header strong { color:var(--cyan); font-size:16px; } header span { color:var(--muted); font-size:12px; }
+    main { display:grid; grid-template-columns:260px minmax(0,1fr) 300px; height:calc(100vh - 56px); }
+    aside, section { min-height:0; padding:18px; overflow:auto; } aside { border-right:1px solid var(--line); background:#15191e; } #activity { border-left:1px solid var(--line); background:#15191e; }
+    h3 { margin:0 0 12px; color:var(--cyan); font-size:12px; text-transform:uppercase; letter-spacing:.08em; } .meta { margin:0 0 22px; }
+    .meta div { padding:7px 0; border-bottom:1px solid #222931; } .label { color:var(--muted); display:block; font-size:11px; margin-bottom:3px; }
+    #feed { display:flex; flex-direction:column; gap:12px; min-height:calc(100% - 58px); } .event { border-left:2px solid var(--line); padding:9px 12px; white-space:pre-wrap; overflow-wrap:anywhere; }
+    .assistant { border-left-color:var(--cyan); } .tool { border-left-color:var(--purple); } .error { border-left-color:var(--red); color:var(--red); } .muted { color:var(--muted); }
+    #composer { position:sticky; bottom:0; display:flex; gap:8px; padding-top:14px; background:linear-gradient(transparent,var(--bg) 20%); } input { flex:1; background:var(--panel); border:1px solid var(--line); color:var(--text); padding:12px; border-radius:6px; font:inherit; } button { background:var(--cyan); color:#071211; border:0; border-radius:6px; padding:0 16px; font:inherit; cursor:pointer; }
+    .card { border:1px solid var(--line); background:var(--panel); border-radius:6px; padding:12px; margin-bottom:10px; } .card b { color:var(--cyan); } .status { color:var(--muted); }
+    @media(max-width:900px) { main { grid-template-columns:210px minmax(0,1fr); } #activity { display:none; } } @media(max-width:620px) { main { display:block; } aside { display:none; } section { height:calc(100vh - 56px); } }
+  </style>
+</head>
+<body>
+  <header><strong>✻ Darwin-Agent</strong><span id="connection">bağlanıyor…</span></header>
+  <main>
+    <aside><h3>Session</h3><div class="meta" id="meta"></div><h3>Web kaynakları</h3><div id="sources" class="muted">Henüz kaynak yok.</div></aside>
+    <section><div id="feed"></div><form id="composer"><input id="prompt" autocomplete="off" placeholder="bir görev yaz"><button>Gönder</button></form></section>
+    <aside id="activity"><h3>Aktivite</h3><div id="activity-feed"></div></aside>
+  </main>
+  <script>
+    const params = new URLSearchParams(location.search), token = params.get('token');
+    const feed = document.querySelector('#feed'), activity = document.querySelector('#activity-feed'), sources = document.querySelector('#sources');
+    const text = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    function add(target, value, cls='event') { const node=document.createElement('div'); node.className=cls; node.textContent=value; target.appendChild(node); target.scrollTop=target.scrollHeight; return node; }
+    function eventView(event) {
+      const d=event.data||{}, kind=event.kind;
+      if (kind==='assistant_delta') { let node=feed.lastElementChild; if(!node||!node.classList.contains('assistant')) node=add(feed,'','event assistant'); node.textContent += d.text||''; return; }
+      if (kind==='tool_call') { add(activity,`● ${d.name||'tool'}\n${text(d.arguments||'')}`,'card'); add(feed,`● ${d.name||'tool'}`,'event tool'); return; }
+      if (kind==='tool_result') { add(activity,`⎿ ${d.name||'tool'} tamamlandı`,'card'); return; }
+      if (kind==='web_sources') { (d.sources||[]).forEach(s=>{ const a=document.createElement('a'); a.href=s.url; a.target='_blank'; a.textContent=s.title||s.url; sources.appendChild(a); sources.appendChild(document.createElement('br')); }); return; }
+      if (kind==='artifact') { const a=d.artifact||{}, data=a.data||{}, card=add(activity,'','card'); const title=document.createElement('b'); title.textContent=a.title||'Artifact'; card.appendChild(title); if((a.type||a.artifact_type)==='chart'&&Array.isArray(data.labels)&&Array.isArray(data.values)){ data.labels.forEach((label,i)=>{ const row=document.createElement('div'); const value=Number(data.values[i]||0); const bar=document.createElement('span'); bar.style.cssText=`display:inline-block;background:var(--cyan);height:10px;width:${Math.min(100,Math.max(2,Math.abs(value)))}%;margin:8px`; row.textContent=`${label}: ${value} `; row.appendChild(bar); card.appendChild(row); }); } else { const pre=document.createElement('pre'); pre.textContent=text(data||a); card.appendChild(pre); } return; }
+      if (kind==='approval_requested') { const card=add(activity,`⚠ ${d.summary}`,'card'); ['Onayla','Reddet'].forEach((label,i)=>{ const b=document.createElement('button'); b.textContent=label; b.style.margin='8px 5px 0 0'; b.onclick=()=>{ socket.send(JSON.stringify({type:'approve',request_id:d.request_id,approved:i===0})); card.remove(); }; card.appendChild(b); }); return; }
+      if (kind==='error') { add(feed,`⚠ ${d.error||'sağlayıcı hatası'}`,'event error'); return; }
+      if (kind==='decision'||kind==='plan'||kind==='step'||kind==='model_fallback') add(activity,`${kind}: ${text(d)}`,'card');
+      if (kind==='completed') add(feed,'✓ yanıt tamamlandı','event muted');
+    }
+    let socket;
+    function connect() { socket=new WebSocket(`ws://${location.host}/ws`); socket.onopen=()=>{ socket.send(JSON.stringify({type:'auth',token})); document.querySelector('#connection').textContent='bağlı'; }; socket.onclose=()=>{ document.querySelector('#connection').textContent='bağlantı koptu'; setTimeout(connect,1500); }; socket.onmessage=e=>{ const m=JSON.parse(e.data); if(m.type==='event_replay') m.events.forEach(eventView); if(m.type==='event') eventView(m.event); }; }
+    document.querySelector('#composer').onsubmit=e=>{ e.preventDefault(); const input=document.querySelector('#prompt'); if(input.value.trim()) { add(feed,`❯ ${input.value}`,'event muted'); socket.send(JSON.stringify({type:'prompt',text:input.value})); input.value=''; } };
+    fetch(`/api/session?token=${encodeURIComponent(token||'')}`).then(r=>r.json()).then(s=>{ document.querySelector('#meta').innerHTML=`<div><span class="label">model</span>${s.model}</div><div><span class="label">provider</span>${s.provider}</div><div><span class="label">session</span>${s.session_id}</div><div><span class="label">workspace</span>${s.workspace}</div>`; }); connect();
+  </script>
+</body>
+</html>

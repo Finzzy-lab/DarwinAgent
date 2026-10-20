@@ -136,6 +136,9 @@ class Agent:
                 answer = text or "Model boş bir yanıt döndürdü."
                 sources = self._grounding_sources(candidate)
                 if sources:
+                    self._emit("web_sources", {
+                        "sources": [{"title": title, "url": url} for title, url in sources],
+                    })
                     answer += "\n\nKaynaklar:\n" + "\n".join(
                         f"- [{title}]({url})" for title, url in sources
                     )
@@ -166,6 +169,11 @@ class Agent:
                     result = self.tools.execute(name, args, decision.selected_tools, self.session_id)
                 self._turn_tool_calls += 1
                 self._emit("tool_result", {"name": name, "result": result})
+                if isinstance(result, dict) and isinstance(result.get("artifact"), dict):
+                    self._emit("artifact", {
+                        "tool": name,
+                        "artifact": result["artifact"],
+                    })
                 failed = isinstance(result, dict) and "error" in result
                 self._turn_errors += int(failed)
                 self._mark_plan_tool(name, "failed" if failed else "completed", str(result) if failed else "")

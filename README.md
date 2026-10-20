@@ -1,4 +1,4 @@
-# Darwin-Agent v0.6.3
+# Darwin-Agent v0.6.4
 
 Kodlama odaklı, model sağlayıcısından bağımsız kişisel AI agent.
 

@@ -23,6 +23,7 @@ from __future__ import annotations
 import argparse
 import hmac
 import json
+import threading
 import time
 from contextlib import contextmanager
 from dataclasses import replace
@@ -51,6 +52,7 @@ from core.agent import Agent
 from core.authorization import AuthorizationError, SectionAuthorizer
 from core.config import Settings, save_model_to_dotenv
 from core.decision import DecisionEngine
+from core.event_bus import EventBus
 from core.doctor import run_doctor
 from core.events import AgentEvent
 from core.gemini import GeminiError, ModelInfo
@@ -59,7 +61,7 @@ from core.provider_factory import create_provider
 from core.runtime import DarwinRuntime
 
 # ───────────────────────────── Ayarlar ──────────────────────────────
-DARWIN_VERSION = "0.6.3"
+DARWIN_VERSION = "0.6.4"
 ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
 ACCENT_2 = "#8a63d2"   # ikincil renk
 
@@ -369,6 +371,7 @@ class DarwinUI:
 
     def __init__(self) -> None:
         self.runtime: DarwinRuntime | None = None
+        self.approval_handler: Any | None = None
         self._live: Live | None = None
         self._spinner = Spinner("dots", style="accent")
         self._pending: dict[str, list[Any]] = {}
@@ -461,6 +464,8 @@ class DarwinUI:
 
     # ── Runtime callback: izin ──
     def approve(self, summary: str) -> bool:
+        if self.approval_handler is not None:
+            return bool(self.approval_handler(summary))
         with self._paused():
             body = Group(T(summary), Text(""),
                          Text.assemble(("e", "accent"), " evet, izin ver   ", ("h", "accent"), " hayır, reddet"))
@@ -704,6 +709,7 @@ class Shell:
 
     def __init__(self, settings: Settings, runtime: DarwinRuntime, ui: DarwinUI) -> None:
         self.settings, self.runtime, self.ui = settings, runtime, ui
+        self._turn_lock = threading.Lock()
         self.handlers = {
             ":help": self.cmd_help, ":status": self.cmd_status, ":model": self.cmd_model,
             ":clear": self.cmd_clear, ":reload": self.cmd_reload, ":sessions": self.cmd_sessions,
@@ -743,6 +749,9 @@ class Shell:
 
     # ── ajan turu ──
     def run_turn(self, prompt: str) -> None:
+        if not self._turn_lock.acquire(blocking=False):
+            note_warn("Darwin başka bir görev çalıştırıyor; mevcut tur tamamlanınca tekrar deneyin.")
+            return
         self.ui.begin_turn()
         try:
             answer = self.runtime.run_task(prompt)
@@ -756,6 +765,8 @@ class Shell:
             note_err(f"Darwin hatası: {exc}")
         else:
             self.ui.end_turn(answer)
+        finally:
+            self._turn_lock.release()
 
     # ── komutlar ──
     def cmd_help(self, arg: str, raw: str) -> None:
@@ -993,6 +1004,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--read-only", action="store_true", help="Dosya yazma, terminal ve browser işlemlerini reddet")
     p.add_argument("--analyze", metavar="PROMPT", help="LLM çağırmadan karar mekanizmasını analiz et")
     p.add_argument("--doctor", action="store_true", help="API çağrısı yapmadan yerel kurulumu denetle")
+    p.add_argument("--web", action="store_true", help="Session için localhost Web UI başlat")
+    p.add_argument("--web-port", type=int, default=8765, help="Web UI portu (varsayılan: 8765)")
     p.add_argument("prompt", nargs="?", help="Tek seferlik görev")
     return p
 
@@ -1016,13 +1029,31 @@ def main() -> int:
         return 1
 
     ui = DarwinUI()
-    runtime = DarwinRuntime(settings, client, model, ui.approve, ui.on_event)
+    bus = EventBus("pending")
+    bus.add_sink(ui.on_event)
+    runtime = DarwinRuntime(settings, client, model, ui.approve, bus.emit)
+    bus.set_session(
+        runtime.agent.session_id,
+        settings.workspace / ".darwin" / "sessions" / f"{runtime.agent.session_id}.events.jsonl",
+    )
     ui.bind(runtime)
     if not configure_section_authorization(settings, runtime.tools, runtime.agent):
         return 1
 
     render_welcome(settings, runtime)
     shell = Shell(settings, runtime, ui)
+    web_server = None
+    if args.web:
+        try:
+            from web.server import WebServer
+
+            web_server = WebServer(runtime, bus, shell.run_turn, port=args.web_port)
+            url = web_server.start()
+            ui.approval_handler = web_server.approvals.request
+            note_ok(f"Web UI hazır: {url}")
+        except RuntimeError as exc:
+            note_err(str(exc))
+            return 1
     session = PromptSession(style=PT_STYLE)
     pending = args.prompt
     one_shot = pending is not None
@@ -1055,6 +1086,8 @@ def main() -> int:
             shell.run_turn(raw)
         if one_shot:
             break
+    if web_server is not None:
+        web_server.stop()
     return 0
 
 

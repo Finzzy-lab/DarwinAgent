@@ -111,3 +111,17 @@ entegrasyon yüzeylerini bozmamaktır:
 - eski UI yardımcıları için uyumluluk adaptörleri eklenir
 - `agent_cli.py` yalnızca referans şablon olarak tutulur, uygulama backend’i olmaz
 - CLI, MCP, README ve VS Code sürümleri `0.6.3`e yükseltilir
+
+### v0.6.4 — Session Web UI ve canlı event yayını
+
+Ana tema, mevcut Darwin session’ını isteğe bağlı localhost Web UI ile görünür
+ve kontrollü hale getirmektir:
+
+- thread-safe session event bus ve replay buffer
+- FastAPI/Uvicorn WebSocket sunucusu
+- `darwin --web` ve `--web-port` seçenekleri
+- localhost token doğrulaması
+- streaming yanıt, tool call/result, plan, hata ve web kaynakları görünümü
+- web üzerinden prompt ve approval gönderimi
+- tek sayfalık build gerektirmeyen frontend
+- opsiyonel `web` dependency grubu

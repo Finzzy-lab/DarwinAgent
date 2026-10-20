@@ -4,18 +4,22 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "darwin-agent"
-version = "0.6.3"
+version = "0.6.4"
 description = "Darwin coding-focused personal agent"
 requires-python = ">=3.11"
 dependencies = ["rich>=13.7", "prompt_toolkit>=3.0.43"]
 
 [project.optional-dependencies]
 browser = ["browser-use>=0.11.0"]
+web = ["fastapi>=0.115", "uvicorn>=0.30"]
 
 [project.scripts]
 darwin = "cli.main:main"
 darwin-mcp = "cli.mcp:main"
 
 [tool.setuptools]
-packages = ["core", "cli"]
+packages = ["core", "cli", "web"]
 py-modules = ["main"]
+
+[tool.setuptools.package-data]
+web = ["static/*.html"]
