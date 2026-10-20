@@ -41,6 +41,24 @@ _live_text = ""
 _live_status = "Darwin düşünüyor..."
 _live_final = False
 
+DARWIN_WORDMARK = r""" ____   ____  ___  _       ___  _   _
+|  _ \ / __ \|__ \| |     / _ \| \ | |
+| | | | |  | |  ) | |    | | | |  \| |
+| | | | |  | | / /| |    | | | | . ` |
+| |_| | |__| |/ /_| |____| |_| | |\  |
+|____/ \____/|____|______|\___/|_| \_|"""
+
+DARWIN_MASCOT = r'''      .-""""-.
+     /  o  o  \\
+    |    ^    |
+    |  \___/  |
+     \  ---  /
+     /|     |\\
+    /_|_____|_\\
+      /  |  \\
+     /___|___\\
+    Darwin Finch'''
+
 
 def _live_render():
     """Build the compact live response view used while a task is running."""
@@ -78,10 +96,16 @@ def render(message: str) -> None:
 
 def show_banner(workspace: Path) -> None:
     if console:
-        console.print(Panel.fit(
-            "[bold bright_cyan]DARWIN[/bold bright_cyan] [dim]v0.6.0[/dim]\n"
-            "[white]Kodlama odaklı kişisel agent[/white]",
-            border_style="bright_cyan", padding=(1, 4),
+        identity = Table.grid(padding=(0, 3))
+        identity.add_column(style="bright_cyan", no_wrap=True)
+        identity.add_column(style="cyan", no_wrap=True)
+        identity.add_row(DARWIN_WORDMARK, DARWIN_MASCOT)
+        console.print(Panel(
+            identity,
+            title="[bold bright_cyan]DARWIN[/bold bright_cyan] [dim]v0.6.0[/dim]",
+            subtitle="[dim]evolve · learn · build[/dim]",
+            border_style="bright_cyan",
+            padding=(1, 2),
         ))
         console.print(f"[dim]Aktif çalışma alanı:[/dim] [cyan]{workspace}[/cyan]")
     else:
@@ -463,6 +487,7 @@ def main() -> int:
     runtime = DarwinRuntime(settings, client, model, approve, show_event)
     if not configure_section_authorization(settings, runtime.tools, runtime.agent):
         return 1
+    show_banner(settings.workspace)
     show_startup_dashboard(settings, runtime)
     session = PromptSession()
     pending_prompt = args.prompt
