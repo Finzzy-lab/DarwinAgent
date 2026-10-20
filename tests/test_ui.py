@@ -6,7 +6,7 @@ from io import StringIO
 from pathlib import Path
 from core.decision import DecisionEngine
 
-from cli.ui import analyze_only, choose_saved_or_new, show_decision, show_event, show_memory, show_skills, show_startup_dashboard, show_tools
+from ui.cli import analyze_only, choose_saved_or_new, show_decision, show_event, show_memory, show_skills, show_startup_dashboard, show_tools
 from core.config import Settings
 from core.events import AgentEvent
 
@@ -18,7 +18,7 @@ class _Provider:
 
 class UiModelSelectionTests(unittest.TestCase):
     def test_rich_mode_does_not_print_streamed_delta_twice(self):
-        import cli.ui as ui
+        import ui.cli as ui
         previous = ui.console
         try:
             ui.console = object()

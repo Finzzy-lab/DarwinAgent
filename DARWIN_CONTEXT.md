@@ -31,7 +31,7 @@ sonraki, ayrı izin ve sandbox çalışmasıdır.
 ## Mimari
 
 - `main.py`: `.venv` ve Rich/prompt_toolkit bağımlılıklarını gerektiğinde hazırlayan giriş noktası.
-- `cli/ui.py`: tek kullanıcı arayüzü; sade başlangıç paneli, model seçimi, sohbet, izin, `:status`, `:model`, `:plan`, `:memory`, `:tools`, `:skills`, `:decision`, `:reload`, `:feedback` ve `--doctor`.
+- `ui/cli.py`: tek kullanıcı arayüzü; Rich başlangıç paneli, model seçimi, sohbet, izin, `:status`, `:model`, `:plan`, `:memory`, `:tools`, `:skills`, `:decision`, `:reload`, `:feedback` ve `--doctor`.
 - `core/runtime.py`: CLI’dan bağımsız ana facade (`DarwinRuntime`).
 - `core/agent.py`: provider çağrısı, function-calling agent loop, araç kapsamı, hafıza ve plan durumu.
 - `core/decision.py`: deterministic görev tipi, risk, araç, ağ, sandbox, skill ve hafıza seçimi.

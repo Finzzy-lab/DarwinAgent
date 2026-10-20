@@ -1,6 +1,6 @@
-"""Compatibility entry point; the CLI presentation lives in :mod:`cli.ui`."""
+"""Compatibility entry point; the CLI presentation lives in :mod:`ui.cli`."""
 
-from .ui import main
+from ui.cli import main
 
 __all__ = ["main"]
 

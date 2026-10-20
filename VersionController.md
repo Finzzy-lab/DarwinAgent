@@ -136,3 +136,13 @@ davranışının belirsiz olmasını düzeltmektir:
 - aktif agent turunda ilk Ctrl+C ile iptal
 - ikinci Ctrl+C için 3 saniyelik kontrollü çıkış penceresi
 - süre dolunca normal prompt moduna otomatik dönüş
+
+### v0.6.6 — UI/CLI paket sınırının düzeltilmesi
+
+Ana tema, görsel CLI katmanını `ui/cli.py` altında toplamak ve `cli/` paketini
+giriş/adaptör katmanı olarak bırakmaktır:
+
+- `cli/ui.py` → `ui/cli.py` taşınması
+- `main.py`, `cli/main.py` ve test importlarının güncellenmesi
+- `ui` paketinin dağıtıma eklenmesi
+- web UI dosyalarıyla CLI UI dosyalarının adlandırma çakışmasının kaldırılması

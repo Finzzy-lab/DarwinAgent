@@ -52,7 +52,7 @@ def bootstrap_environment() -> None:
 
 bootstrap_environment()
 
-from cli.ui import main  # noqa: E402  (after dependency bootstrap)
+from ui.cli import main  # noqa: E402  (after dependency bootstrap)
 
 
 if __name__ == "__main__":
