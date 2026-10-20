@@ -96,6 +96,10 @@ def approve(summary: str) -> bool:
 def show_event(event: AgentEvent) -> None:
     """Render only compact progress markers; tool output stays in the model loop."""
     if event.kind == "assistant_delta":
+        # Rich renders the final answer in a panel after the agent returns.
+        # Printing deltas here as well would show every streamed response twice.
+        if console:
+            return
         text = str(event.data.get("text", ""))
         if text:
             sys.stdout.write(text)
@@ -121,6 +125,8 @@ def show_event(event: AgentEvent) -> None:
     elif event.kind == "model_fallback":
         render(f"[dim]route modeli başarısız; varsayılan modele dönülüyor: {event.data.get('model', '?')}[/dim]")
     elif event.kind == "completed":
+        if console:
+            return
         sys.stdout.write("\n")
         sys.stdout.flush()
 
