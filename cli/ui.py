@@ -14,12 +14,16 @@ from prompt_toolkit import PromptSession
 from prompt_toolkit.shortcuts import choice
 
 try:
+    from rich import box
     from rich.console import Console
+    from rich.console import Group
     from rich.live import Live
     from rich.markdown import Markdown
     from rich.panel import Panel
+    from rich.rule import Rule
     from rich.table import Table
     from rich.text import Text
+    from rich.theme import Theme
 except ImportError:  # pragma: no cover - dependency is declared in pyproject
     Console = None
 
@@ -35,7 +39,21 @@ from core.runtime import DarwinRuntime
 from core.doctor import run_doctor
 
 
-console = Console() if Console else None
+DARWIN_VERSION = "0.6.1"
+ACCENT = "#33d6c9"
+ACCENT_2 = "#8a63d2"
+
+theme = Theme({
+    "accent": f"bold {ACCENT}",
+    "accent2": ACCENT_2,
+    "dim": "grey50",
+    "ok": "green",
+    "warn": "yellow",
+    "err": "red",
+    "tool": "bold white",
+    "prompt": f"bold {ACCENT}",
+}) if Console else None
+console = Console(theme=theme, highlight=False) if Console else None
 _active_live = None
 _live_text = ""
 _live_status = "Darwin düşünüyor..."
@@ -75,63 +93,103 @@ def render(message: str) -> None:
         print(message)
 
 
+def render_statusbar(settings: Settings, runtime: DarwinRuntime) -> None:
+    """Render the compact model/context line from the CLI template."""
+    left = Text()
+    left.append(f" {runtime.model} ", style="black on #33d6c9")
+    left.append(f"  {settings.workspace}", style="dim")
+    session_id = str(getattr(runtime.agent, "session_id", "local-session"))
+    left.append(f"  session {session_id[:12]}", style="accent2")
+
+    message_count = len(getattr(runtime.agent, "contents", ()))
+    right = Text()
+    right.append("ctx ", style="dim")
+    right.append("█" if message_count else "░", style="ok" if message_count else "grey30")
+    right.append(f" {message_count} msg", style="dim")
+    right.append("  ·  ", style="dim")
+    right.append("sandbox on" if settings.terminal_sandbox else "sandbox off", style="dim")
+
+    grid = Table.grid(expand=True)
+    grid.add_column(justify="left")
+    grid.add_column(justify="right")
+    grid.add_row(left, right)
+    console.print(grid)
+
+
+def render_welcome(settings: Settings, runtime: DarwinRuntime) -> None:
+    """Render the template's welcome layout using Darwin's live backend data."""
+    tools = runtime.tools.declarations()
+    tool_names = ", ".join(str(item["name"]) for item in tools) or "yok"
+    if len(tool_names) > 90:
+        tool_names = tool_names[:87].rsplit(",", 1)[0] + ", ..."
+    skill_sources = runtime.skill_registry.source_counts()
+    skills = ", ".join(f"{name}: {count}" for name, count in skill_sources.items()) or "yok"
+    tips = Table.grid(padding=(0, 1))
+    tips.add_column(style="accent", no_wrap=True)
+    tips.add_column(style="white")
+    for command, description in (
+        (":help", "komutları göster"),
+        (":plan", "aktif görev planı"),
+        (":tools", "kullanılabilir araçlar"),
+        (":skills", "indekslenmiş skill'ler"),
+        ("exit", "çıkış"),
+    ):
+        tips.add_row(command, description)
+
+    info = Table.grid(padding=(0, 1))
+    info.add_column(style="dim", no_wrap=True)
+    info.add_column(style="white")
+    info.add_row("Model", runtime.model)
+    info.add_row("Available Tools", f"{len(tools)} · {tool_names}")
+    info.add_row("Available Skills", f"{len(runtime.skill_registry.skills)} · {skills}")
+    info.add_row("Provider", settings.provider)
+    info.add_row("Memory", f"{sum(runtime.memory.counts().values())} kayıt · local")
+
+    left = Group(
+        Text("Darwin-Agent", style="bold accent"),
+        Text(f"v{DARWIN_VERSION} · evolve · learn · build", style="dim"),
+        Text(""),
+        info,
+    )
+    right = Group(
+        Text("Komutlar", style="bold accent"),
+        tips,
+        Text(""),
+        Text(f"workspace: {settings.workspace}", style="dim"),
+    )
+    grid = Table.grid(expand=True, padding=(0, 3))
+    grid.add_column(ratio=1)
+    grid.add_column(ratio=1)
+    grid.add_row(left, right)
+    console.print(Panel(
+        grid,
+        title=f"[accent]✻ Darwin-Agent[/] [dim]v{DARWIN_VERSION}[/]",
+        title_align="left",
+        border_style="accent",
+        box=box.ROUNDED,
+        padding=(1, 2),
+    ))
+    console.print(Text("  ? yardım için :help  ·  Ctrl+C iptal  ·  Ctrl+D çıkış", style="dim"))
+
+
 def show_banner(workspace: Path) -> None:
     if console:
         console.print(
-            "[bold bright_cyan]Darwin-Agent[/bold bright_cyan] [dim]v0.6.1 · evolve · learn · build[/dim]\n"
+            f"[bold bright_cyan]Darwin-Agent[/bold bright_cyan] [dim]v{DARWIN_VERSION} · evolve · learn · build[/dim]\n"
             f"[dim]workspace:[/dim] [cyan]{workspace}[/cyan]"
         )
     else:
-        print("Darwin-Agent v0.6.1")
+        print(f"Darwin-Agent v{DARWIN_VERSION}")
         print(f"Aktif çalışma alanı: {workspace}")
 
 
 def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
-    """Render the capability dashboard shown before the first prompt."""
-    tools = runtime.tools.declarations()
-    tool_names = [str(item["name"]) for item in tools]
-    source_counts = runtime.skill_registry.source_counts()
-    skill_sources = ", ".join(f"{name}: {count}" for name, count in source_counts.items()) or "yok"
-    memory_total = sum(runtime.memory.counts().values())
+    """Compatibility wrapper for the template-backed welcome screen."""
     if console:
-        tools_text = ", ".join(tool_names) or "yok"
-        if len(tools_text) > 104:
-            tools_text = tools_text[:101].rsplit(",", 1)[0] + ", ..."
-        capabilities = Table.grid(padding=(0, 1))
-        capabilities.add_column(style="dim", no_wrap=True)
-        capabilities.add_column(style="white")
-        capabilities.add_row("Available Tools", f"{len(tools)} · {tools_text}")
-        capabilities.add_row("Available Skills", f"{len(runtime.skill_registry.skills)} · {skill_sources}")
-        capabilities.add_row("Memory", f"{memory_total} kayıt · local adaptive memory")
-        capabilities.add_row("Permissions", f"{settings.permission_mode} · sandbox {'on' if settings.terminal_sandbox else 'off'}")
-
-        console.print(Panel(
-            capabilities,
-            title="[bold bright_cyan]Darwin-Agent v0.6.1[/bold bright_cyan] [dim]· ready[/dim]",
-            border_style="bright_cyan",
-            padding=(1, 2),
-        ))
-
-        session_id = str(getattr(runtime.agent, "session_id", "local-session"))
-        context_size = len(getattr(runtime.agent, "contents", ()))
-        statusline = Table.grid(expand=True)
-        statusline.add_column(style="cyan")
-        statusline.add_column(style="dim")
-        statusline.add_column(style="dim")
-        statusline.add_column(style="dim")
-        statusline.add_row(
-            runtime.model,
-            f"ctx {context_size} msg",
-            f"session {session_id[:12]}",
-            "sandbox on" if settings.terminal_sandbox else "sandbox off",
-        )
-        console.print(statusline)
-        console.print("[dim]Welcome to Darwin-Agent! Görev yazın veya :help ile komutları görün.[/dim]")
-        console.print("[dim]İpucu: :plan · :status · :tools · :skills · :sessions · exit[/dim]")
+        render_welcome(settings, runtime)
     else:
-        print("Darwin-Agent v0.6.1 · hazır")
-        print(f"Model: {runtime.model} | Araçlar: {', '.join(tool_names)}")
-        print(f"Workspace: {settings.workspace} | Skill: {skill_sources} | Hafıza: {memory_total} kayıt")
+        print(f"Darwin-Agent v{DARWIN_VERSION} · hazır")
+        print(f"Model: {runtime.model} | Workspace: {settings.workspace}")
 
 
 def approve(summary: str) -> bool:
@@ -480,7 +538,6 @@ def main() -> int:
     runtime = DarwinRuntime(settings, client, model, approve, show_event)
     if not configure_section_authorization(settings, runtime.tools, runtime.agent):
         return 1
-    show_banner(settings.workspace)
     show_startup_dashboard(settings, runtime)
     session = PromptSession()
     pending_prompt = args.prompt
@@ -488,7 +545,8 @@ def main() -> int:
     while True:
         try:
             if console and pending_prompt is None:
-                console.print(f"[dim]{'─' * min(console.width, 110)}[/dim]")
+                render_statusbar(settings, runtime)
+                console.print(Rule(style="grey30"))
             prompt = pending_prompt if pending_prompt is not None else session.prompt("\n❯ ").strip()
             pending_prompt = None
         except (EOFError, KeyboardInterrupt):

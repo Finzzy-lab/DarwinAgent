@@ -1,0 +1,93 @@
+# Darwin-Agent Version Controller
+
+Bu dosya Darwin-Agent sürüm geçmişinin tek kayıt noktasıdır. Her sürüm
+güncellemesinde `pyproject.toml`, README, MCP metadata, entegrasyon paketleri
+ve CLI içindeki sürüm değeri birlikte güncellenmelidir.
+
+## Sürümleme kuralları
+
+- `v0.6.x` geliştirme serisinde her anlamlı CLI/backend değişikliğinde `x`
+  artırılır: `v0.6.1`, `v0.6.2`, ...
+- Ana tema sürümün hangi problem alanını çözdüğünü açıklar.
+- Git'te ayrı bir sürüm kaydı bulunmayan bir alt sürüm için değişiklik
+  uydurulmaz; bu durum açıkça belirtilir.
+- Yeni sürüm tamamlandığında bu dosya aynı commit içinde güncellenir.
+
+## Sürüm geçmişi
+
+### v0.1.x — İlk Darwin çekirdeği
+
+İlk agent/CLI temeli, model sağlayıcısı bağlantısı ve kodlama odaklı kişisel
+agent fikri. Bu dönemin alt sürümleri için mevcut Git geçmişinde ayrı sürüm
+notu bulunmamaktadır.
+
+### v0.5.0–v0.5.12 — Önceki geliştirme dönemi
+
+Bu alt sürümler için mevcut depoda ayrı changelog veya tag bulunmamaktadır.
+Bu nedenle sürüm bazında özellik uydurulmamıştır.
+
+### v0.5.13 — Güvenli ve genişletilebilir agent temeli
+
+Kaynaklarda açıkça görülen ilk v0.5 sürümüdür. Ana tema, model sağlayıcısından
+bağımsız kodlama agent çekirdeğini üretim kullanılabilirliğine yaklaştırmaktı:
+
+- agent loop ve DarwinRuntime facade
+- dosya, terminal ve browser araçları
+- streaming provider desteği
+- yerel hafıza ve session kayıtları
+- skill routing ve izin modeli
+- checkpoint/diff/rollback akışı
+- test tabanının genişletilmesi
+
+### v0.5.14 — Ayrı sürüm kaydı yok
+
+Git geçmişinde bu sürüme ait bağımsız tag veya changelog kaydı bulunmamaktadır.
+Özellikler v0.5.13–v0.5.15 arasındaki kümülatif geliştirmeler içinde yer
+almış olabilir; doğrulanamayan değişiklikler bu sürüme yazılmamıştır.
+
+### v0.5.15 — v0.6 öncesi kümülatif temel
+
+v0.6.0 geçişinden hemen önce paket metadata'sında görülen sürümdür. Ana tema,
+v0.6 öncesi Darwin çekirdeğinin tamamlanması ve genişletilebilir CLI/runtime
+temelinin korunmasıdır. Ayrı bir v0.5.15 commit changelog'u bulunmamaktadır.
+
+### v0.6.0 — Agent ekosistemi ve entegrasyon temeli
+
+Ana tema Darwin’i tek görevli CLI’dan genişletilebilir bir agent ekosistemine
+taşımaktı:
+
+- adaptif hafıza ve kontrollü self-improvement
+- Git worktree ile izole paralel görevler
+- SDK, benchmark ve background workflow altyapısı
+- MCP stdio server ve CI doğrulaması
+- VS Code ve pull request entegrasyonları
+- öğrenilen stratejilerin agent context’ine uygulanması
+- bağımsız agent supervisor
+- v0.6.0 sürüm geçişi
+
+### v0.6.1 — Rich CLI şablonunun Darwin backend’ine bağlanması
+
+Ana tema, alınan `agent_cli.py` görsel şablonunu mock backend olmadan Darwin’ın
+gerçek runtime’ına oturtmaktır:
+
+- Rich Theme, Panel, Group, Rule ve durum çubuğu yapısı
+- Darwin model, provider, workspace, tools, skills, memory ve session bilgilerinin
+  welcome ekranında gösterilmesi
+- gerçek agent event akışının canlı Rich yanıt görünümüne bağlanması
+- gerçek streaming delta, karar, plan, araç ve tamamlanma event’lerinin kullanılması
+- şablondaki sahte `simulate_turn()` akışının kullanılmaması
+- geçici ASCII/mascot tasarımının kaldırılması; kullanıcı tarafından verilecek
+  ASCII kodu bekleniyor
+- `Darwin-Agent` isim standardı
+
+## Doğrulama checklist'i
+
+Her sürüm artırımında aşağıdakiler kontrol edilmelidir:
+
+1. `pyproject.toml` sürümü
+2. `README.md` sürümü
+3. `core/mcp.py` server metadata sürümü
+4. `integrations/vscode/package.json` sürümü
+5. CLI banner/status metinleri
+6. bu dosyanın yeni sürüm bölümü
+7. test, compileall ve `git diff --check`
