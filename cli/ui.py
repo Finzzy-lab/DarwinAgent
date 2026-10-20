@@ -61,7 +61,7 @@ from core.provider_factory import create_provider
 from core.runtime import DarwinRuntime
 
 # ───────────────────────────── Ayarlar ──────────────────────────────
-DARWIN_VERSION = "0.6.4"
+DARWIN_VERSION = "0.6.5"
 ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
 ACCENT_2 = "#8a63d2"   # ikincil renk
 
@@ -376,6 +376,7 @@ class DarwinUI:
         self._spinner = Spinner("dots", style="accent")
         self._pending: dict[str, list[Any]] = {}
         self.last_decision: dict[str, Any] | None = None
+        self.interrupted = False
         self._reset()
 
     def bind(self, runtime: DarwinRuntime) -> None:
@@ -439,6 +440,7 @@ class DarwinUI:
     # ── Tur yaşam döngüsü ──
     def begin_turn(self) -> None:
         self._reset()
+        self.interrupted = False
         console.print()
         self._start_live()
 
@@ -475,6 +477,7 @@ class DarwinUI:
                 answer = Prompt.ask("[prompt]İzin verilsin mi?[/]", choices=["e", "h"], default="h",
                                     case_sensitive=False, console=console)
             except (EOFError, KeyboardInterrupt):
+                self.interrupted = True
                 return False
         return answer.lower() == "e"
 
@@ -755,8 +758,11 @@ class Shell:
         self.ui.begin_turn()
         try:
             answer = self.runtime.run_task(prompt)
+            if self.ui.interrupted:
+                raise KeyboardInterrupt
         except KeyboardInterrupt:
             self.ui.end_turn(outcome="interrupted")
+            raise
         except GeminiError as exc:
             self.ui.end_turn(outcome="error")
             note_err(f"Gemini hatası: {exc}")
@@ -767,6 +773,33 @@ class Shell:
             self.ui.end_turn(answer)
         finally:
             self._turn_lock.release()
+
+
+class InterruptExitGuard:
+    """Require a second Ctrl+C within a short window before exiting."""
+
+    WINDOW_SECONDS = 3.0
+
+    def __init__(self) -> None:
+        self._deadline = 0.0
+
+    def press(self) -> bool:
+        now = time.monotonic()
+        if now <= self._deadline:
+            self._deadline = 0.0
+            return True
+        self._deadline = now + self.WINDOW_SECONDS
+        note_warn("İstek iptal edildi. Çıkmak için 3 saniye içinde tekrar Ctrl+C yapın.")
+        return False
+
+    def expire(self) -> None:
+        if self._deadline and time.monotonic() > self._deadline:
+            self._deadline = 0.0
+
+    @property
+    def waiting(self) -> bool:
+        self.expire()
+        return self._deadline > 0
 
     # ── komutlar ──
     def cmd_help(self, arg: str, raw: str) -> None:
@@ -1051,10 +1084,14 @@ def main() -> int:
             url = web_server.start()
             ui.approval_handler = web_server.approvals.request
             note_ok(f"Web UI hazır: {url}")
-        except RuntimeError as exc:
+        except (ModuleNotFoundError, RuntimeError) as exc:
+            if isinstance(exc, ModuleNotFoundError):
+                note_err("Web modülü kurulu değil. Proje kökünde ./install.sh çalıştırın veya pip install -e '.[web]' kullanın.")
+                return 1
             note_err(str(exc))
             return 1
     session = PromptSession(style=PT_STYLE)
+    interrupt_guard = InterruptExitGuard()
     pending = args.prompt
     one_shot = pending is not None
 
@@ -1073,7 +1110,9 @@ def main() -> int:
             note_dim("\nGörüşürüz 👋")
             break
         except KeyboardInterrupt:
-            note_dim("  (çıkmak için Ctrl+D veya exit)")
+            if interrupt_guard.press():
+                note_dim("Görüşürüz 👋")
+                break
             continue
 
         if not raw:
@@ -1083,7 +1122,12 @@ def main() -> int:
             note_dim("Görüşürüz 👋")
             break
         if outcome is None:
-            shell.run_turn(raw)
+            try:
+                shell.run_turn(raw)
+            except KeyboardInterrupt:
+                if interrupt_guard.press():
+                    note_dim("Görüşürüz 👋")
+                    break
         if one_shot:
             break
     if web_server is not None:

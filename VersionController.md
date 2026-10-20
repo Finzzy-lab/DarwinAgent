@@ -125,3 +125,14 @@ ve kontrollü hale getirmektir:
 - web üzerinden prompt ve approval gönderimi
 - tek sayfalık build gerektirmeyen frontend
 - opsiyonel `web` dependency grubu
+
+### v0.6.5 — Web kurulum ve güvenli Ctrl+C akışı
+
+Ana tema, mevcut kurulumlarda Web UI paketinin eksik kalmasını ve CLI kesme
+davranışının belirsiz olmasını düzeltmektir:
+
+- bootstrap/install akışında FastAPI, Uvicorn ve `web` paketi kurulumu
+- eksik web modülünde anlaşılır kurulum mesajı
+- aktif agent turunda ilk Ctrl+C ile iptal
+- ikinci Ctrl+C için 3 saniyelik kontrollü çıkış penceresi
+- süre dolunca normal prompt moduna otomatik dönüş

@@ -131,9 +131,9 @@ fi
 
 echo "Darwin kuruluyor..."
 if [[ "${install_browser:-0}" == "1" ]]; then
-  "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[browser]"
+  "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[browser,web]"
 else
-  "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}"
+  "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[web]"
 fi
 
 cat > "${BIN_DIR}/darwin" <<EOF
