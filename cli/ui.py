@@ -41,25 +41,6 @@ _live_text = ""
 _live_status = "Darwin düşünüyor..."
 _live_final = False
 
-DARWIN_WORDMARK = r""" ____   ____  ___  _       ___  _   _
-|  _ \ / __ \|__ \| |     / _ \| \ | |
-| | | | |  | |  ) | |    | | | |  \| |
-| | | | |  | | / /| |    | | | | . ` |
-| |_| | |__| |/ /_| |____| |_| | |\  |
-|____/ \____/|____|______|\___/|_| \_|"""
-
-DARWIN_MASCOT = r'''      .-""""-.
-     /  o  o  \\
-    |    ^    |
-    |  \___/  |
-     \  ---  /
-     /|     |\\
-    /_|_____|_\\
-      /  |  \\
-     /___|___\\
-    Darwin Finch'''
-
-
 def _live_render():
     """Build the compact live response view used while a task is running."""
     if _live_final:
@@ -96,13 +77,12 @@ def render(message: str) -> None:
 
 def show_banner(workspace: Path) -> None:
     if console:
-        console.print(Text(DARWIN_WORDMARK, style="bold bright_cyan"))
         console.print(
-            f"[dim]Darwin Agent v0.6.0 · evolve · learn · build[/dim]\n"
+            "[bold bright_cyan]Darwin-Agent[/bold bright_cyan] [dim]v0.6.1 · evolve · learn · build[/dim]\n"
             f"[dim]workspace:[/dim] [cyan]{workspace}[/cyan]"
         )
     else:
-        print("DARWIN v0.6.0")
+        print("Darwin-Agent v0.6.1")
         print(f"Aktif çalışma alanı: {workspace}")
 
 
@@ -125,13 +105,9 @@ def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
         capabilities.add_row("Memory", f"{memory_total} kayıt · local adaptive memory")
         capabilities.add_row("Permissions", f"{settings.permission_mode} · sandbox {'on' if settings.terminal_sandbox else 'off'}")
 
-        identity = Table.grid(padding=(0, 2))
-        identity.add_column(width=28, no_wrap=True)
-        identity.add_column(ratio=1)
-        identity.add_row(Text(DARWIN_MASCOT, style="cyan"), capabilities)
         console.print(Panel(
-            identity,
-            title="[bold bright_cyan]Darwin Agent v0.6.0[/bold bright_cyan] [dim]· ready[/dim]",
+            capabilities,
+            title="[bold bright_cyan]Darwin-Agent v0.6.1[/bold bright_cyan] [dim]· ready[/dim]",
             border_style="bright_cyan",
             padding=(1, 2),
         ))
@@ -150,10 +126,10 @@ def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
             "sandbox on" if settings.terminal_sandbox else "sandbox off",
         )
         console.print(statusline)
-        console.print("[dim]Welcome to Darwin Agent! Görev yazın veya :help ile komutları görün.[/dim]")
+        console.print("[dim]Welcome to Darwin-Agent! Görev yazın veya :help ile komutları görün.[/dim]")
         console.print("[dim]İpucu: :plan · :status · :tools · :skills · :sessions · exit[/dim]")
     else:
-        print("DARWIN v0.6.0 · hazır")
+        print("Darwin-Agent v0.6.1 · hazır")
         print(f"Model: {runtime.model} | Araçlar: {', '.join(tool_names)}")
         print(f"Workspace: {settings.workspace} | Skill: {skill_sources} | Hafıza: {memory_total} kayıt")
 
