@@ -7,6 +7,15 @@ from core.tools import ToolRegistry
 
 
 class CheckpointTests(unittest.TestCase):
+    def test_checkpoint_excludes_sensitive_files(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            (root / ".env").write_text("API_KEY=secret", encoding="utf-8")
+            (root / "safe.txt").write_text("safe", encoding="utf-8")
+            store = CheckpointStore(root)
+            info = store.create("safe snapshot")
+            self.assertIn("safe.txt", info.files)
+            self.assertNotIn(".env", info.files)
     def test_checkpoint_restores_existing_and_new_files(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

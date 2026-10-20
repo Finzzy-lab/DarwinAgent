@@ -1,10 +1,16 @@
-# Darwin v0.5.13
+# Darwin v0.5.14
 
 Kodlama odaklı, model sağlayıcısından bağımsız kişisel AI agent.
 
 Darwin; agent loop, dosya/terminal araçları, dinamik LLM model seçimi, yerel
 katmanlı hafıza, skill routing ve güvenlik izinleriyle çalışır. İlk arayüz CLI,
 çekirdek ise [core/runtime.py](core/runtime.py) içindeki `DarwinRuntime` facade’ıdır.
+
+Darwin aynı zamanda kontrollü kişiselleştirme altyapısına sahiptir. Açık kullanıcı
+tercihlerini ve proje sinyallerini `.darwin/profile` altında saklar; görev sonuçlarını
+ölçer ve strateji deneylerini kanıt oluşmadan aktif hale getirmez. `:profile`,
+`:confirm`, `:forget`, `:evaluations` ve `:experiments` komutlarıyla öğrenilen
+tercihler ve deneyler denetlenebilir.
 
 ## Hızlı başlangıç
 
@@ -70,6 +76,8 @@ proje bağlamı için [DARWIN_CONTEXT.md](DARWIN_CONTEXT.md),
 depo entegrasyonları için
 [Architecture/REPOSITORY_INTEGRATION.md](Architecture/REPOSITORY_INTEGRATION.md)
 dosyalarına bakın.
+Kişiselleştirme ve kontrollü self-improvement tasarımı için
+[DARWIN_ADAPTIVE_ARCHITECTURE.md](DARWIN_ADAPTIVE_ARCHITECTURE.md) dosyasına bakın.
 
 ## Test
 

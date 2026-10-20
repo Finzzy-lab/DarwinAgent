@@ -46,13 +46,13 @@ def render(message: str) -> None:
 def show_banner(workspace: Path) -> None:
     if console:
         console.print(Panel.fit(
-            "[bold bright_cyan]DARWIN[/bold bright_cyan] [dim]v0.5.13[/dim]\n"
+            "[bold bright_cyan]DARWIN[/bold bright_cyan] [dim]v0.5.14[/dim]\n"
             "[white]Kodlama odaklı kişisel agent[/white]",
             border_style="bright_cyan", padding=(1, 4),
         ))
         console.print(f"[dim]Aktif çalışma alanı:[/dim] [cyan]{workspace}[/cyan]")
     else:
-        print("DARWIN v0.5.13")
+        print("DARWIN v0.5.14")
         print(f"Aktif çalışma alanı: {workspace}")
 
 
@@ -76,10 +76,10 @@ def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
         table.add_row("araçlar", f"{len(tools)} · {tool_names}")
         table.add_row("skill", f"{len(runtime.skill_registry.skills)} · {skill_sources}")
         table.add_row("hafıza", f"{memory_total} kayıt · yerel")
-        console.print(Panel(table, title="[bold bright_cyan]Darwin[/bold bright_cyan] [dim]v0.5.13 · hazır[/dim]", border_style="cyan", padding=(1, 2)))
+        console.print(Panel(table, title="[bold bright_cyan]Darwin[/bold bright_cyan] [dim]v0.5.14 · hazır[/dim]", border_style="cyan", padding=(1, 2)))
         console.print("[dim]Görev yazın · :help yardım · :status durum · :plan görev planı · exit çıkış[/dim]")
     else:
-        print("DARWIN v0.5.13 · hazır")
+        print("DARWIN v0.5.14 · hazır")
         print(f"Model: {runtime.model} | Araçlar: {tool_names}")
         print(f"Workspace: {settings.workspace} | Skill: {skill_sources} | Hafıza: {memory_total} kayıt")
 
@@ -255,6 +255,53 @@ def show_memory(runtime: DarwinRuntime, query: str) -> None:
     render(context or "Yerel hafızada eşleşen kayıt bulunamadı.")
 
 
+def show_profile(runtime: DarwinRuntime) -> None:
+    values = runtime.profile.list()
+    if not values:
+        render("Darwin henüz kalıcı bir kullanıcı/proje tercihi öğrenmedi.")
+        return
+    lines = [
+        f"- {item['id'][:8]} · {item['key']}={item['value']} · {item['scope']} · confidence={item['confidence']:.2f}"
+        for item in values
+    ]
+    render("Darwin profili:\n" + "\n".join(lines))
+
+
+def show_evaluations(runtime: DarwinRuntime) -> None:
+    summary = runtime.evaluations.summary()
+    render(
+        f"Görev değerlendirmeleri: toplam={summary['total']}, başarılı={summary['successes']}, "
+        f"başarısız={summary['failures']}, başarı_oranı={summary['success_rate']:.0%}"
+    )
+
+
+def show_experiments(runtime: DarwinRuntime) -> None:
+    values = runtime.experiments.list()
+    if not values:
+        render("Henüz strateji deneyi yok.")
+        return
+    render("Darwin strateji deneyleri:\n" + "\n".join(
+        f"- {item['id'][:8]} · {item['name']} · {item['status']} · evidence={item['evidence']} · score={item['score']:.2f}"
+        for item in values
+    ))
+
+
+def update_profile(runtime: DarwinRuntime, raw: str, action: str) -> None:
+    parts = raw.split(maxsplit=1)
+    if len(parts) != 2:
+        render(f"Kullanım: :{action} <tercih-id>")
+        return
+    try:
+        if action == "confirm":
+            runtime.profile.confirm(parts[1].strip())
+            render("Tercih doğrulandı ve aktif hale getirildi.")
+        else:
+            runtime.profile.forget(parts[1].strip())
+            render("Tercih unutuldu.")
+    except (KeyError, OSError, ValueError) as exc:
+        render(f"Profil güncellenemedi: {exc}")
+
+
 def show_tools(runtime: DarwinRuntime) -> None:
     """Show registered tool names and descriptions without contacting an LLM."""
     declarations = runtime.tools.declarations()
@@ -391,7 +438,7 @@ def main() -> int:
             render(f"[green]Entegrasyonlar yenilendi:[/green] {skills} skill, {apis} public API")
             continue
         if prompt.lower() in {":help", ":yardım"}:
-            render("Komutlar: :status / :durum, :model, :clear, :reload / :yenile, :sessions, :resume <session>, :decision <istek>, :plan, :diff [checkpoint], :rollback <checkpoint>, :memory <sorgu>, :tools, :skills, :feedback iyi|kötü [not], :help / :yardım, exit / quit")
+            render("Komutlar: :status, :model, :clear, :reload, :sessions, :resume <session>, :decision <istek>, :plan, :diff [checkpoint], :rollback <checkpoint>, :memory <sorgu>, :profile, :evaluations, :tools, :skills, :feedback iyi|kötü [not], :help, exit")
             continue
         if prompt.lower() in {":sessions", ":oturumlar"}:
             show_sessions(runtime)
@@ -411,6 +458,21 @@ def main() -> int:
             continue
         if prompt.lower().startswith(":memory "):
             show_memory(runtime, prompt.split(" ", 1)[1].strip())
+            continue
+        if prompt.lower() in {":profile", ":profil", ":learned", ":öğrenilenler"}:
+            show_profile(runtime)
+            continue
+        if prompt.lower().startswith(":confirm "):
+            update_profile(runtime, prompt, "confirm")
+            continue
+        if prompt.lower().startswith(":forget ") or prompt.lower().startswith(":unut "):
+            update_profile(runtime, prompt, "forget")
+            continue
+        if prompt.lower() in {":evaluations", ":ölçüm", ":metrics"}:
+            show_evaluations(runtime)
+            continue
+        if prompt.lower() in {":experiments", ":deneyler", ":stratejiler"}:
+            show_experiments(runtime)
             continue
         if prompt.lower() in {":tools", ":araçlar"}:
             show_tools(runtime)

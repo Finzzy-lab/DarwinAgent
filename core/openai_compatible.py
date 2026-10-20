@@ -36,7 +36,8 @@ class OpenAICompatibleProvider:
             method=method,
         )
         def operation() -> dict[str, Any]:
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
+            response = with_retry(lambda: urllib.request.urlopen(request, timeout=self.timeout), self.retry_attempts)
+            with response:
                 return json.loads(response.read().decode("utf-8"))
 
         try:

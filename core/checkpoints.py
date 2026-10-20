@@ -26,6 +26,11 @@ class CheckpointStore:
 
     MAX_FILES = 500
     MAX_FILE_BYTES = 1_000_000
+    SENSITIVE_NAMES = {
+        ".env", ".env.local", ".env.production", ".netrc", "credentials.json",
+        "secrets.json", "id_rsa", "id_ed25519",
+    }
+    SENSITIVE_SUFFIXES = {".pem", ".key", ".p12", ".pfx"}
 
     def __init__(self, workspace: Path, root: Path | None = None) -> None:
         self.workspace = workspace.resolve()
@@ -111,20 +116,26 @@ class CheckpointStore:
                 candidate.relative_to(self.workspace)
             except ValueError as exc:
                 raise ValueError("Checkpoint yolu çalışma alanı dışına çıkamaz.") from exc
-            if (not candidate.exists()) or (candidate.is_file() and candidate.stat().st_size <= self.MAX_FILE_BYTES):
+            if self._safe_file(candidate) and (not candidate.exists() or (candidate.is_file() and candidate.stat().st_size <= self.MAX_FILE_BYTES)):
                 result.append(candidate)
         return list(dict.fromkeys(result))[: self.MAX_FILES]
 
     def _workspace_files(self) -> list[Path]:
         result: list[Path] = []
         for path in sorted(self.workspace.rglob("*")):
-            if not path.is_file() or path.is_symlink() or ".git" in path.parts or ".darwin" in path.parts:
+            if not self._safe_file(path) or not path.is_file() or path.is_symlink() or ".git" in path.parts or ".darwin" in path.parts:
                 continue
             if path.stat().st_size <= self.MAX_FILE_BYTES:
                 result.append(path)
             if len(result) >= self.MAX_FILES:
                 break
         return result
+
+    @classmethod
+    def _safe_file(cls, path: Path) -> bool:
+        """Never persist common credentials in reversible snapshots."""
+        name = path.name.lower()
+        return name not in cls.SENSITIVE_NAMES and not name.startswith(".env.") and path.suffix.lower() not in cls.SENSITIVE_SUFFIXES
 
     @staticmethod
     def _atomic_copy(source: Path, destination: Path) -> None:

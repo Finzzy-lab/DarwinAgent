@@ -19,6 +19,10 @@ from .skills import SkillRegistry
 from .task_plan import TaskPlanStore
 from .sessions import SessionStore
 from .tools import Approval, ToolRegistry
+from .user_profile import UserProfile
+from .learning import LearningEngine
+from .evaluation import EvaluationStore
+from .experiments import ExperimentStore
 
 
 class DarwinRuntime:
@@ -33,6 +37,10 @@ class DarwinRuntime:
         self.memory = LocalMemoryStore(settings.workspace / ".darwin" / "memory")
         self.plan_store = TaskPlanStore(settings.workspace / ".darwin")
         self.sessions = SessionStore(settings.workspace)
+        self.profile = UserProfile(settings.workspace / ".darwin" / "profile", settings.workspace)
+        self.learning = LearningEngine(self.profile, settings.workspace)
+        self.evaluations = EvaluationStore(settings.workspace / ".darwin" / "evaluations")
+        self.experiments = ExperimentStore(settings.workspace / ".darwin" / "experiments")
         catalog_path = settings.api_catalog_path or Path(__file__).resolve().parents[2] / "Github" / "public-apis" / "README.md"
         self.api_catalog = PublicApiCatalog(catalog_path)
         self.api_catalog.load()
@@ -67,6 +75,9 @@ class DarwinRuntime:
             ModelRouter(model, settings.model_routes),
             self.plan_store,
             self.sessions,
+            self.profile,
+            self.learning,
+            self.evaluations,
         )
 
     def set_model(self, model: str) -> None:
