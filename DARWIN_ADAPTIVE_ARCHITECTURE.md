@@ -40,6 +40,10 @@ terfi ettirilemez. Darwin'ın kendi çekirdek güvenlik kodunu otomatik olarak
 değiştirmesine izin verilmez; çekirdek iyileştirmeleri ayrı branch/worktree,
 test, benchmark ve kullanıcı onayı üzerinden yürütülmelidir.
 
+Paralel görevler için `WorktreeManager`, repository içindeki özel
+`.darwin/worktrees` alanında ayrı branch'ler oluşturur. Worktree oluşturma ve
+kaldırma işlemleri side-effect tool olarak ayrıca onaylanır.
+
 ## Kullanıcı denetimi
 
 CLI komutları:

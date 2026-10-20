@@ -17,6 +17,7 @@ from .authorization import SectionAuthorizer
 from .browser import BrowserUseRunner
 from .checkpoints import CheckpointStore
 from .code_index import CodeIndex
+from .worktrees import WorktreeManager
 
 
 Approval = Callable[[str], bool]
@@ -104,6 +105,7 @@ class ToolRegistry:
         self.policy = PermissionPolicy()
         self.checkpoints = CheckpointStore(self.workspace)
         self.code_index = CodeIndex(self.workspace)
+        self.worktrees = WorktreeManager(self.workspace)
         self._last_checkpoint: str | None = None
         self._tools: dict[str, Tool] = {}
         self._session_approvals: dict[tuple[str, str], bool] = {}
@@ -273,6 +275,16 @@ class ToolRegistry:
             {"type": "object", "properties": {"checkpoint_id": {"type": "string"}}, "required": ["checkpoint_id"]},
             self.rollback_checkpoint,
         ))
+        self.register(Tool(
+            "create_worktree", "Paralel veya uzun süren görev için izole Git worktree oluşturur.",
+            {"type": "object", "properties": {"name": {"type": "string"}, "base": {"type": "string"}}, "required": ["name"]},
+            self.create_worktree,
+        ))
+        self.register(Tool(
+            "remove_worktree", "İzole Git worktree'sini kaldırır; yalnızca açık kullanıcı onayıyla çalışır.",
+            {"type": "object", "properties": {"name": {"type": "string"}, "delete_branch": {"type": "boolean"}}, "required": ["name"]},
+            self.remove_worktree,
+        ))
         if self.browser_runner:
             self.register(Tool(
                 "browser_task",
@@ -306,6 +318,12 @@ class ToolRegistry:
         info = self.checkpoints.restore(checkpoint_id)
         self._last_checkpoint = info.id
         return f"Checkpoint geri yüklendi: {info.id} ({len(info.files)} dosya)"
+
+    def create_worktree(self, name: str, base: str = "HEAD") -> str:
+        return self.worktrees.create(name, base)
+
+    def remove_worktree(self, name: str, delete_branch: bool = False) -> str:
+        return self.worktrees.remove(name, delete_branch)
 
     def read_file(self, path: str) -> str:
         target = self._path(path)

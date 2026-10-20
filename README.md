@@ -32,6 +32,8 @@ Gemini ve OpenAI-uyumlu yanıtlar desteklenen endpoint'te streaming olarak CLI'a
 terminal komutları timeout ve process-group iptaliyle sınırlandırılır.
 Session kayıtları yerelde tutulur; `:sessions` ile listelenir ve `:resume <id>`
 ile sürdürülebilir.
+Paralel veya uzun süren görevler için karar kapsamına alınan Git worktree
+araçları izole çalışma alanı oluşturabilir.
 
 ```bash
 chmod +x install.sh

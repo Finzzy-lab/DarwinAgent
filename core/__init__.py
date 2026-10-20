@@ -22,5 +22,6 @@ from .runtime import DarwinRuntime
 from .user_profile import Preference, UserProfile
 from .learning import LearningEngine
 from .experiments import StrategyExperiment, ExperimentStore
+from .worktrees import WorktreeManager
 
-__all__ = ["Agent", "Settings", "SkillMetadata", "SkillProfile", "SkillRegistry", "Decision", "DecisionEngine", "LocalMemoryStore", "AgentEvent", "EventSink", "Provider", "OpenAICompatibleProvider", "create_provider", "ApiEntry", "PublicApiCatalog", "AuthorizationError", "SectionAuthorizer", "BrowserUseRunner", "ModelRoute", "ModelRouter", "PlanStep", "TaskPlan", "TaskPlanStore", "CheckpointInfo", "CheckpointStore", "CodeIndex", "Symbol", "SessionStore", "DarwinRuntime", "Preference", "UserProfile", "LearningEngine", "StrategyExperiment", "ExperimentStore"]
+__all__ = ["Agent", "Settings", "SkillMetadata", "SkillProfile", "SkillRegistry", "Decision", "DecisionEngine", "LocalMemoryStore", "AgentEvent", "EventSink", "Provider", "OpenAICompatibleProvider", "create_provider", "ApiEntry", "PublicApiCatalog", "AuthorizationError", "SectionAuthorizer", "BrowserUseRunner", "ModelRoute", "ModelRouter", "PlanStep", "TaskPlan", "TaskPlanStore", "CheckpointInfo", "CheckpointStore", "CodeIndex", "Symbol", "SessionStore", "DarwinRuntime", "Preference", "UserProfile", "LearningEngine", "StrategyExperiment", "ExperimentStore", "WorktreeManager"]

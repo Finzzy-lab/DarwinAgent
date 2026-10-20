@@ -183,6 +183,10 @@ class TaskPlanStore:
             steps.append(PlanStep("verify", "Test veya doğrulama komutlarını çalıştır", tool="run_terminal"))
         if "browser_task" in selected:
             steps.append(PlanStep("browser", "İzin verilen web görevini yürüt", tool="browser_task"))
+        if "create_worktree" in selected:
+            steps.append(PlanStep("isolate", "Paralel görev için Git worktree oluştur", tool="create_worktree"))
+        if "remove_worktree" in selected:
+            steps.append(PlanStep("cleanup-worktree", "İş bitince izole worktree'yi temizle", tool="remove_worktree"))
         if not steps:
             steps.append(PlanStep("answer", "İsteği yanıtla"))
         return TaskPlan(str(uuid4()), session_id, str(request)[:4000], steps)

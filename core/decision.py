@@ -49,6 +49,7 @@ class DecisionEngine:
         has_research = bool(re.search(r"araştır|güncel|web|internet|search|research", text))
         has_file_search = bool(re.search(r"ara|bul|grep|find|search|içinde.*bak|eşleş", text))
         has_browser = bool(re.search(r"tarayıcı|browser|web sitesi|siteye gir|sayfayı aç|browse", text))
+        has_parallel = bool(re.search(r"worktree|paralel|izole görev|ayrı branch|ayrı dal", text))
         multi_step = bool(re.search(r"ve sonra|ardından|sonra|hem .* hem|and then|after that", text))
 
         if has_file or has_write or has_terminal:
@@ -72,6 +73,9 @@ class DecisionEngine:
         if has_browser:
             tools.append("browser_task")
             reasons.append("etkileşimli tarayıcı görevi tespit edildi")
+        if has_parallel:
+            tools.extend(("create_worktree", "remove_worktree"))
+            reasons.append("izole/paralel Git çalışma alanı istendi")
 
         complexity = 15
         complexity += 25 if has_file else 0
