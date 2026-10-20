@@ -96,48 +96,65 @@ def render(message: str) -> None:
 
 def show_banner(workspace: Path) -> None:
     if console:
-        identity = Table.grid(padding=(0, 3))
-        identity.add_column(style="bright_cyan", no_wrap=True)
-        identity.add_column(style="cyan", no_wrap=True)
-        identity.add_row(DARWIN_WORDMARK, DARWIN_MASCOT)
-        console.print(Panel(
-            identity,
-            title="[bold bright_cyan]DARWIN[/bold bright_cyan] [dim]v0.6.0[/dim]",
-            subtitle="[dim]evolve · learn · build[/dim]",
-            border_style="bright_cyan",
-            padding=(1, 2),
-        ))
-        console.print(f"[dim]Aktif çalışma alanı:[/dim] [cyan]{workspace}[/cyan]")
+        console.print(Text(DARWIN_WORDMARK, style="bold bright_cyan"))
+        console.print(
+            f"[dim]Darwin Agent v0.6.0 · evolve · learn · build[/dim]\n"
+            f"[dim]workspace:[/dim] [cyan]{workspace}[/cyan]"
+        )
     else:
         print("DARWIN v0.6.0")
         print(f"Aktif çalışma alanı: {workspace}")
 
 
 def show_startup_dashboard(settings: Settings, runtime: DarwinRuntime) -> None:
-    """Render a compact capability dashboard before the first prompt."""
+    """Render the capability dashboard shown before the first prompt."""
     tools = runtime.tools.declarations()
-    tool_names = ", ".join(item["name"] for item in tools) or "yok"
+    tool_names = [str(item["name"]) for item in tools]
     source_counts = runtime.skill_registry.source_counts()
-    skill_sources = ", ".join(f"{name}={count}" for name, count in source_counts.items()) or "yok"
+    skill_sources = ", ".join(f"{name}: {count}" for name, count in source_counts.items()) or "yok"
     memory_total = sum(runtime.memory.counts().values())
     if console:
-        table = Table.grid(padding=(0, 1))
-        table.add_column(style="dim", justify="right")
-        table.add_column(style="white")
-        table.add_row("model", f"[cyan]{runtime.model}[/cyan]")
-        table.add_row("provider", settings.provider)
-        table.add_row("workspace", str(settings.workspace))
-        table.add_row("izin", settings.permission_mode)
-        table.add_row("sandbox", "açık" if settings.terminal_sandbox else "kapalı")
-        table.add_row("plan", "hazır")
-        table.add_row("araçlar", f"{len(tools)} · {tool_names}")
-        table.add_row("skill", f"{len(runtime.skill_registry.skills)} · {skill_sources}")
-        table.add_row("hafıza", f"{memory_total} kayıt · yerel")
-        console.print(Panel(table, title="[bold bright_cyan]Darwin[/bold bright_cyan] [dim]v0.6.0 · hazır[/dim]", border_style="cyan", padding=(1, 2)))
-        console.print("[dim]Görev yazın · :help yardım · :status durum · :plan görev planı · exit çıkış[/dim]")
+        tools_text = ", ".join(tool_names) or "yok"
+        if len(tools_text) > 104:
+            tools_text = tools_text[:101].rsplit(",", 1)[0] + ", ..."
+        capabilities = Table.grid(padding=(0, 1))
+        capabilities.add_column(style="dim", no_wrap=True)
+        capabilities.add_column(style="white")
+        capabilities.add_row("Available Tools", f"{len(tools)} · {tools_text}")
+        capabilities.add_row("Available Skills", f"{len(runtime.skill_registry.skills)} · {skill_sources}")
+        capabilities.add_row("Memory", f"{memory_total} kayıt · local adaptive memory")
+        capabilities.add_row("Permissions", f"{settings.permission_mode} · sandbox {'on' if settings.terminal_sandbox else 'off'}")
+
+        identity = Table.grid(padding=(0, 2))
+        identity.add_column(width=28, no_wrap=True)
+        identity.add_column(ratio=1)
+        identity.add_row(Text(DARWIN_MASCOT, style="cyan"), capabilities)
+        console.print(Panel(
+            identity,
+            title="[bold bright_cyan]Darwin Agent v0.6.0[/bold bright_cyan] [dim]· ready[/dim]",
+            border_style="bright_cyan",
+            padding=(1, 2),
+        ))
+
+        session_id = str(getattr(runtime.agent, "session_id", "local-session"))
+        context_size = len(getattr(runtime.agent, "contents", ()))
+        statusline = Table.grid(expand=True)
+        statusline.add_column(style="cyan")
+        statusline.add_column(style="dim")
+        statusline.add_column(style="dim")
+        statusline.add_column(style="dim")
+        statusline.add_row(
+            runtime.model,
+            f"ctx {context_size} msg",
+            f"session {session_id[:12]}",
+            "sandbox on" if settings.terminal_sandbox else "sandbox off",
+        )
+        console.print(statusline)
+        console.print("[dim]Welcome to Darwin Agent! Görev yazın veya :help ile komutları görün.[/dim]")
+        console.print("[dim]İpucu: :plan · :status · :tools · :skills · :sessions · exit[/dim]")
     else:
         print("DARWIN v0.6.0 · hazır")
-        print(f"Model: {runtime.model} | Araçlar: {tool_names}")
+        print(f"Model: {runtime.model} | Araçlar: {', '.join(tool_names)}")
         print(f"Workspace: {settings.workspace} | Skill: {skill_sources} | Hafıza: {memory_total} kayıt")
 
 
@@ -494,6 +511,8 @@ def main() -> int:
     one_shot = args.prompt is not None
     while True:
         try:
+            if console and pending_prompt is None:
+                console.print(f"[dim]{'─' * min(console.width, 110)}[/dim]")
             prompt = pending_prompt if pending_prompt is not None else session.prompt("\n❯ ").strip()
             pending_prompt = None
         except (EOFError, KeyboardInterrupt):
