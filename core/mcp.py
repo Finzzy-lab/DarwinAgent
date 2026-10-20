@@ -7,7 +7,8 @@ ToolRegistry remains the sole approval and policy gate.
 
 from __future__ import annotations
 
-from typing import Any
+import json
+from typing import Any, TextIO
 
 from .tools import ToolRegistry
 
@@ -38,3 +39,16 @@ class MCPBridge:
             return {"jsonrpc": "2.0", "id": request_id, "result": result}
         except Exception as exc:
             return {"jsonrpc": "2.0", "id": request_id, "error": {"code": -32602, "message": str(exc)}}
+
+    def serve_stdio(self, reader: TextIO, writer: TextIO) -> None:
+        """Serve newline-delimited JSON-RPC over stdio for MCP hosts."""
+        for line in reader:
+            if not line.strip():
+                continue
+            try:
+                request = json.loads(line)
+                response = self.handle(request)
+            except (json.JSONDecodeError, TypeError) as exc:
+                response = {"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": str(exc)}}
+            writer.write(json.dumps(response, ensure_ascii=False) + "\n")
+            writer.flush()

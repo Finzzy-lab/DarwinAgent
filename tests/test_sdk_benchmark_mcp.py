@@ -1,5 +1,6 @@
 import tempfile
 import unittest
+from io import StringIO
 from pathlib import Path
 
 from core.benchmark import BenchmarkCase, BenchmarkRunner
@@ -24,6 +25,13 @@ class SDKInfrastructureTests(unittest.TestCase):
             self.assertTrue(any(item["name"] == "read_file" for item in listed["result"]["tools"]))
             response = bridge.handle({"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "read_file", "arguments": {"path": "hello.txt"}}})
             self.assertIn("hello", response["result"]["content"][0]["text"])
+
+    def test_mcp_stdio_is_newline_delimited_json_rpc(self):
+        with tempfile.TemporaryDirectory() as directory:
+            bridge = MCPBridge(ToolRegistry(Path(directory), lambda _: True, terminal_sandbox=False), "s")
+            output = StringIO()
+            bridge.serve_stdio(StringIO('{"jsonrpc":"2.0","id":1,"method":"initialize"}\n'), output)
+            self.assertIn('"protocolVersion": "2024-11-05"', output.getvalue())
 
 
 if __name__ == "__main__":

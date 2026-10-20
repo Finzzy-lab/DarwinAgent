@@ -14,6 +14,7 @@ browser = ["browser-use>=0.11.0"]
 
 [project.scripts]
 darwin = "cli.main:main"
+darwin-mcp = "cli.mcp:main"
 
 [tool.setuptools]
 packages = ["core", "cli"]

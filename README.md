@@ -33,6 +33,8 @@ terminal komutları timeout ve process-group iptaliyle sınırlandırılır.
 Headless kullanım için `core.sdk.DarwinSDK`, araç entegrasyonu için transport-neutral
 `core.mcp.MCPBridge`, kalite karşılaştırması için `core.benchmark.BenchmarkRunner`
 bulunur. Paralel işler Git worktree izolasyonu kullanabilir.
+MCP host bağlantısı için `darwin-mcp --workspace <klasör>` newline-delimited
+JSON-RPC stdio sunucusunu başlatır; stdio modu varsayılan olarak salt-okumadır.
 Session kayıtları yerelde tutulur; `:sessions` ile listelenir ve `:resume <id>`
 ile sürdürülebilir.
 Paralel veya uzun süren görevler için karar kapsamına alınan Git worktree
