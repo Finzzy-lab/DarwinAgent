@@ -221,3 +221,9 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - Web UI aktif görevi durdurma düğmesi kazandı
 - aynı anda ikinci prompt'un kuyruğa alınması engellendi
 - iptal, çalışıyor ve durduruluyor durumları WebSocket üzerinden yayınlanıyor
+
+### v0.6.15 — Araç deklarasyonlarının karar ve skill kapsamına alınması
+
+- provider artık her turda yalnızca karar katmanının seçtiği araç deklarasyonlarını görür
+- seçilmeyen araçların modele açık görünmesi ve gereksiz hata turu üretmesi engellendi
+- araç/skill güvenlik sınırı için agent test beklentileri güncellendi

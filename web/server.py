@@ -110,7 +110,7 @@ class WebServer:
         except ImportError as exc:
             raise RuntimeError("Web modu için 'pip install -e .[web]' çalıştırılmalı.") from exc
 
-        app = FastAPI(title="Darwin-Agent Web UI", version="0.6.14")
+        app = FastAPI(title="Darwin-Agent Web UI", version="0.6.15")
         static_dir = Path(__file__).with_name("static")
 
         def valid_token(value: str | None) -> bool:

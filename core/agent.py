@@ -224,7 +224,7 @@ class Agent:
         arguments = {
             "model": model,
             "contents": self.contents,
-            "declarations": self.tools.declarations(),
+            "declarations": self.tools.declarations(decision.selected_tools),
             "system_instruction": SYSTEM_PROMPT + self._decision_context(decision),
             "enable_grounding": self.enable_grounding or decision.task_type == "araştırma",
         }
