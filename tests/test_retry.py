@@ -2,7 +2,7 @@ import unittest
 from urllib.error import HTTPError
 from io import BytesIO
 
-from core.retry import with_retry
+from core.retry import retry_delay, with_retry
 
 
 class RetryTests(unittest.TestCase):
@@ -30,6 +30,29 @@ class RetryTests(unittest.TestCase):
         with self.assertRaises(HTTPError):
             with_retry(operation, attempts=2, sleep=lambda _: None)
         self.assertEqual(len(calls), 1)
+
+    def test_rate_limit_honours_retry_after_header(self):
+        error = HTTPError("https://example.test", 429, "rate limited", {"Retry-After": "7"}, BytesIO(b""))
+        self.assertEqual(retry_delay(error, 0), 7.0)
+
+    def test_rate_limit_honours_provider_retry_delay_body(self):
+        error = HTTPError(
+            "https://example.test", 429, "rate limited", {},
+            BytesIO(b'{"error":{"details":[{"retryDelay":"3.5s"}]}}'),
+        )
+        self.assertEqual(retry_delay(error, 0), 3.5)
+
+    def test_rate_limit_waits_then_retries(self):
+        calls, delays = [], []
+
+        def operation():
+            calls.append(1)
+            if len(calls) == 1:
+                raise HTTPError("https://example.test", 429, "rate limited", {"Retry-After": "4"}, BytesIO(b""))
+            return "ok"
+
+        self.assertEqual(with_retry(operation, attempts=1, sleep=delays.append), "ok")
+        self.assertEqual(delays, [4.0])
 
 
 if __name__ == "__main__":

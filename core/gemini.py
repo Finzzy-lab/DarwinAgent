@@ -56,7 +56,7 @@ class GeminiClient:
             method=method,
         )
         def operation() -> dict[str, Any]:
-            response = with_retry(lambda: urllib.request.urlopen(request, timeout=self.timeout), self.retry_attempts)
+            response = urllib.request.urlopen(request, timeout=self.timeout)
             with response:
                 return json.loads(response.read().decode("utf-8"))
 
@@ -159,9 +159,10 @@ class GeminiClient:
             headers={"Content-Type": "application/json"},
             method="POST",
         )
-        parts: list[dict[str, Any]] = []
-        candidate_meta: dict[str, Any] = {}
-        try:
+        def operation() -> tuple[dict[str, Any], list[str]]:
+            parts: list[dict[str, Any]] = []
+            candidate_meta: dict[str, Any] = {}
+            emitted: list[str] = []
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
@@ -176,8 +177,7 @@ class GeminiClient:
                     for part in candidate.get("content", {}).get("parts", []):
                         if part.get("text"):
                             text = str(part["text"])
-                            if on_text:
-                                on_text(text)
+                            emitted.append(text)
                             existing = next((item for item in parts if "text" in item), None)
                             if existing is None:
                                 parts.append({"text": text})
@@ -185,13 +185,20 @@ class GeminiClient:
                                 existing["text"] += text
                         elif part.get("functionCall"):
                             parts.append({"functionCall": part["functionCall"]})
+            return {"candidates": [{"content": {"parts": parts}, **candidate_meta}]}, emitted
+
+        try:
+            result, emitted = with_retry(operation, self.retry_attempts)
+            if on_text:
+                for text in emitted:
+                    on_text(text)
+            return result
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             exc.close()
             raise GeminiError(f"Gemini streaming HTTP {exc.code}: {detail}") from exc
         except urllib.error.URLError as exc:
             raise GeminiError(f"Gemini streaming bağlantı hatası: {exc.reason}") from exc
-        return {"candidates": [{"content": {"parts": parts}, **candidate_meta}]}
 
     @staticmethod
     def _generation_payload(

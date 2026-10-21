@@ -1,5 +1,7 @@
 import unittest
 from unittest.mock import patch
+from urllib.error import HTTPError
+from io import BytesIO
 
 from core.gemini import GeminiClient
 
@@ -50,6 +52,29 @@ class GeminiCatalogTests(unittest.TestCase):
             result = client.generate_stream("gemini-test", [{"role": "user", "parts": [{"text": "hi"}]}], [], on_text=emitted.append)
         self.assertEqual(emitted, ["Mer", "haba"])
         self.assertEqual(result["candidates"][0]["content"]["parts"][0]["text"], "Merhaba")
+
+    def test_streaming_rate_limit_retries_before_emitting_text(self):
+        client = GeminiClient("test-key", retry_attempts=1)
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return None
+            def __iter__(self):
+                yield b'data: {"candidates":[{"content":{"parts":[{"text":"ok"}]}}]}\n'
+
+        emitted = []
+        calls = []
+        def open_url(*args, **kwargs):
+            calls.append(1)
+            if len(calls) == 1:
+                raise HTTPError("https://example.test", 429, "rate limited", {"Retry-After": "0"}, BytesIO(b""))
+            return Response()
+
+        with patch("urllib.request.urlopen", side_effect=open_url):
+            result = client.generate_stream("gemini-test", [{"role": "user", "parts": [{"text": "hi"}]}], [], on_text=emitted.append)
+        self.assertEqual(calls, [1, 1])
+        self.assertEqual(emitted, ["ok"])
+        self.assertEqual(result["candidates"][0]["content"]["parts"][0]["text"], "ok")
 
 
 if __name__ == "__main__":

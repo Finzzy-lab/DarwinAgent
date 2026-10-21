@@ -261,3 +261,10 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - YouTube kanal abonesi, takipçi, izlenme ve benzeri canlı bilgi sorguları URL bağlamıyla birlikte browser-task olarak algılanıyor.
 - `youtube.com` gibi çıplak domain ifadeleri URL hedefi olarak tanınıyor.
 - CLI, Web API, MCP, paket metadata'sı ve README v0.6.21'e yükseltildi.
+### v0.6.22 — Rate-limit bekleme ve yeniden deneme
+
+- HTTP 429 yanıtlarında `Retry-After` başlığı ve provider `retryDelay` gövdesi okunuyor.
+- Normal ve streaming provider istekleri aynı kontrollü retry akışını kullanıyor.
+- İç içe retry kaldırılarak deneme sayısı öngörülebilir hale getirildi.
+- Rate limit süresi dolmadan yeni istek gönderilmiyor; retry bütçesi tükenmeden hata chate aktarılmıyor.
+- CLI, Web API, MCP, paket metadata'sı ve README v0.6.22'ye yükseltildi.
