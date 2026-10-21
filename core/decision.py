@@ -46,9 +46,12 @@ class DecisionEngine:
         has_file = bool(re.search(r"dosya|klasör|dosyaları|oku|kod|proje|file|folder|code|repo", text))
         has_write = bool(re.search(r"oluştur|yaz|düzenle|değiştir|düzelt|ekle|sil|create|write|edit|fix|modify|delete", text))
         has_terminal = bool(re.search(r"çalıştır|test|komut|terminal|run|pytest|npm|git", text))
-        has_research = bool(re.search(r"araştır|güncel|web|internet|search|research", text))
+        has_url = bool(re.search(r"(?:https?://|www\.)[^\s]+|\b[a-z0-9-]+\.(?:com|net|org|io|tv|co\.uk)\b", text))
+        has_live_lookup = bool(re.search(r"anlık|şu an|şimdi|güncel|kaç (?:kişi|tane|abone|izlenme)|abone(?:si| sayısı)?|takipçi(?:si| sayısı)?|izlenme(?:si| sayısı)?|fiyatı|current|live", text))
+        has_research = bool(re.search(r"araştır|web|internet|search|research", text)) or has_live_lookup
         has_file_search = bool(re.search(r"ara|bul|grep|find|search|içinde.*bak|eşleş", text))
         has_browser = bool(re.search(r"tarayıcı|browser|web sitesi|web search|web'de ara|webde ara|internette ara|internet'te ara|siteye gir|sayfayı aç|browse", text))
+        has_browser = has_browser or (has_url and bool(re.search(r"adresinde|sitesinde|sayfasında|kanal|profil|sayfayı|aç|bak|bul|ara", text)))
         has_graph = bool(re.search(r"graphy|grafik|graph|diyagram|ilişki ağı|network graph|visualize|görselleştir", text))
         has_parallel = bool(re.search(r"worktree|paralel|izole görev|ayrı branch|ayrı dal", text))
         has_git_workflow = bool(re.search(r"branch|commit|pull request|pr |github|git kaydet", text))

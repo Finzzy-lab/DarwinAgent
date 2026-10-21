@@ -59,6 +59,12 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertTrue(decision.network_access)
         self.assertEqual(decision.task_type, "araştırma")
 
+    def test_live_youtube_lookup_routes_to_browser_task(self):
+        decision = DecisionEngine().analyze("youtube.com adresinde Dogukan Adal'ın kanal abonesi kaç?")
+        self.assertIn("browser_task", decision.selected_tools)
+        self.assertTrue(decision.network_access)
+        self.assertEqual(decision.task_type, "araştırma")
+
     def test_generic_task_does_not_fallback_to_cybersecurity_skills(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

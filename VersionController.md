@@ -256,3 +256,8 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - Graphy, dosya ve genel görevlerde gereksiz güvenlik skill bağlamının yüklenmesi engellendi.
 - Açık güvenlik sinyali verildiğinde ilgili profile scoped skill seçimi korunuyor.
 - CLI, Web API, MCP, paket metadata'sı ve README v0.6.20'ye yükseltildi.
+### v0.6.21 — Canlı URL sorgularının browser-use’a yönlendirilmesi
+
+- YouTube kanal abonesi, takipçi, izlenme ve benzeri canlı bilgi sorguları URL bağlamıyla birlikte browser-task olarak algılanıyor.
+- `youtube.com` gibi çıplak domain ifadeleri URL hedefi olarak tanınıyor.
+- CLI, Web API, MCP, paket metadata'sı ve README v0.6.21'e yükseltildi.
