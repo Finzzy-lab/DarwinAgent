@@ -233,3 +233,8 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - browser-use kurulumu artık sistemde `uvx` yoksa sanal ortam içine `uv` kurar
 - Chromium kurulumu doğrudan Darwin kurulum akışında `uvx playwright install` ile yapılır
 - browser-use CLI'nin `uvx` eksikliği nedeniyle yarıda kalması giderildi
+### v0.6.17 — Graphy etkileşimli görünüm
+
+- Web UI Graphy kartlarına yakınlaştırma, uzaklaştırma, sıfırlama ve sürükleyerek gezinme eklendi.
+- Graphy kenarları yön okları ve varsa kenar etiketleriyle gösteriliyor.
+- Sürüm kaynakları, Web API, MCP ve CLI banner ile birlikte v0.6.17'ye yükseltildi.
