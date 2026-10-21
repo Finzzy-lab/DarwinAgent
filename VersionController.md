@@ -245,3 +245,8 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - “web'de ara”, “web search” ve benzeri istekler browser-task kararına yönlendiriliyor.
 - Doctor, browser-use etkinken browser aracının kayıtlı olduğunu da doğruluyor.
 - CLI, Web API, MCP, paket metadata'sı ve README v0.6.18'e yükseltildi.
+### v0.6.19 — WebSocket bağlantı düzeltmesi
+
+- FastAPI WebSocket tipinin lokal scope nedeniyle query parametresi olarak algılanması düzeltildi.
+- Web UI websocket endpoint'i artık gerçek istemcilerden 403 yerine bağlantıyı kabul ediyor.
+- CLI, Web API, MCP, paket metadata'sı ve README v0.6.19'a yükseltildi.

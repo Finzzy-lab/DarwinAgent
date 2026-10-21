@@ -13,6 +13,13 @@ from typing import Any, Callable
 
 from core.event_bus import EventBus
 
+try:
+    # Keep the web dependency optional for the CLI, while making the type
+    # visible in module globals so FastAPI recognises the websocket parameter.
+    from fastapi import WebSocket as FastAPIWebSocket
+except ImportError:  # pragma: no cover - exercised only without the web extra
+    FastAPIWebSocket = Any  # type: ignore[misc,assignment]
+
 
 @dataclass
 class ApprovalRequest:
@@ -105,7 +112,7 @@ class WebServer:
     def start(self) -> str:
         try:
             import uvicorn
-            from fastapi import FastAPI, WebSocket, WebSocketDisconnect
+            from fastapi import FastAPI, WebSocketDisconnect
             from fastapi.responses import FileResponse, JSONResponse
         except ImportError as exc:
             raise RuntimeError("Web modu için 'pip install -e .[web]' çalıştırılmalı.") from exc
@@ -132,7 +139,7 @@ class WebServer:
             })
 
         @app.websocket("/ws")
-        async def websocket(websocket: WebSocket) -> None:
+        async def websocket(websocket: FastAPIWebSocket) -> None:
             await websocket.accept()
             try:
                 auth = await asyncio.wait_for(websocket.receive_json(), timeout=10)
