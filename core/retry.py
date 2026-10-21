@@ -12,6 +12,7 @@ from typing import Callable, TypeVar
 
 
 T = TypeVar("T")
+DEFAULT_RATE_LIMIT_DELAY = 60.0
 
 
 def is_transient(exc: BaseException) -> bool:
@@ -42,7 +43,7 @@ def _error_body(exc: urllib.error.HTTPError) -> str:
                 pass
 
 
-def retry_delay(exc: BaseException, attempt: int, base_delay: float = 0.5) -> float:
+def retry_delay(exc: BaseException, attempt: int, base_delay: float = 0.5, default_rate_limit_delay: float = DEFAULT_RATE_LIMIT_DELAY) -> float:
     """Return the provider-requested wait, falling back to exponential backoff."""
     fallback = max(0.0, float(base_delay)) * (2 ** max(0, attempt))
     if not isinstance(exc, urllib.error.HTTPError) or exc.code != 429:
@@ -71,10 +72,13 @@ def retry_delay(exc: BaseException, attempt: int, base_delay: float = 0.5) -> fl
     match = re.search(r"(?:retryDelay|retry_after|retryAfter)\"?\s*[:=]\s*\"?([0-9]+(?:\.[0-9]+)?)s?", encoded, re.IGNORECASE)
     if match:
         return max(0.0, float(match.group(1)))
-    return fallback
+    # Some Gemini quota responses omit both Retry-After and retryDelay. A
+    # short exponential retry only burns the remaining quota immediately;
+    # wait at least one rate-limit window before asking again.
+    return max(fallback, max(0.0, float(default_rate_limit_delay)) * (2 ** max(0, attempt)))
 
 
-def with_retry(operation: Callable[[], T], attempts: int = 2, base_delay: float = 0.5, sleep: Callable[[float], None] = time.sleep) -> T:
+def with_retry(operation: Callable[[], T], attempts: int = 2, base_delay: float = 0.5, sleep: Callable[[float], None] = time.sleep, default_rate_limit_delay: float = DEFAULT_RATE_LIMIT_DELAY) -> T:
     """Run an operation and retry only network/rate-limit/server failures."""
     attempts = max(0, int(attempts))
     for attempt in range(attempts + 1):
@@ -83,5 +87,5 @@ def with_retry(operation: Callable[[], T], attempts: int = 2, base_delay: float 
         except Exception as exc:
             if attempt >= attempts or not is_transient(exc):
                 raise
-            sleep(retry_delay(exc, attempt, base_delay))
+            sleep(retry_delay(exc, attempt, base_delay, default_rate_limit_delay))
     raise RuntimeError("retry operation did not return")  # pragma: no cover

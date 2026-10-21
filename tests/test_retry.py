@@ -42,6 +42,10 @@ class RetryTests(unittest.TestCase):
         )
         self.assertEqual(retry_delay(error, 0), 3.5)
 
+    def test_rate_limit_without_provider_delay_waits_for_a_window(self):
+        error = HTTPError("https://example.test", 429, "quota exceeded", {}, BytesIO(b'{"error":{"code":429}}'))
+        self.assertEqual(retry_delay(error, 0), 60.0)
+
     def test_rate_limit_waits_then_retries(self):
         calls, delays = [], []
 

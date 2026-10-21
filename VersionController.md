@@ -268,3 +268,9 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - İç içe retry kaldırılarak deneme sayısı öngörülebilir hale getirildi.
 - Rate limit süresi dolmadan yeni istek gönderilmiyor; retry bütçesi tükenmeden hata chate aktarılmıyor.
 - CLI, Web API, MCP, paket metadata'sı ve README v0.6.22'ye yükseltildi.
+### v0.6.23 — Belirsiz quota 429’larında rate-limit penceresi bekleme
+
+- Gemini `Retry-After`/`retryDelay` göndermediğinde Darwin artık 0.5–1 saniyelik boş retry yapmıyor; ilk yeniden denemeden önce en az 60 saniye bekliyor.
+- Sonraki denemelerde bekleme penceresi kontrollü biçimde büyüyor.
+- `youtube`, TikTok, Instagram ve benzeri platform adları canlı abone/takipçi/izlenme sorgularında browser-task’e yönlendiriliyor.
+- CLI, Web API, MCP, paket metadata'sı ve README v0.6.23'e yükseltildi.
