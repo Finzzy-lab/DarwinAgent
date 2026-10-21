@@ -130,8 +130,9 @@ class SkillRegistry:
         for skill in self._skills.values():
             if sources and skill.source not in sources:
                 continue
-            haystack = f"{skill.name} {skill.description}".lower()
-            score = sum(3 if term in skill.name.lower() else 1 for term in terms if term in haystack)
+            name_terms = set(re.findall(r"[\w-]+", skill.name.lower()))
+            description_terms = set(re.findall(r"[\w-]+", skill.description.lower()))
+            score = sum(3 if term in name_terms else 1 for term in terms if term in name_terms or term in description_terms)
             if score:
                 ranked.append((score, skill))
         ranked.sort(key=lambda pair: (-pair[0], pair[1].name))

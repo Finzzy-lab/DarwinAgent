@@ -130,7 +130,15 @@ class DecisionEngine:
                 skill_profile = profile.name
                 matched_skills = tuple(self.skills.search(skill_query, limit=3, sources=profile.sources))
             else:
-                matched_skills = tuple(self.skills.search(skill_query, limit=3))
+                # Cybersecurity references are never a generic fallback. They
+                # can only enter context after an explicit security profile
+                # match, preventing unrelated tasks from loading irrelevant
+                # security instructions.
+                safe_sources = tuple(
+                    source for source in self.skills.source_counts()
+                    if source != "Anthropic-Cybersecurity-Skills"
+                )
+                matched_skills = tuple(self.skills.search(skill_query, limit=3, sources=safe_sources))
 
         matched_apis: tuple[ApiEntry, ...] = ()
         if self.api_catalog and has_research:

@@ -4,6 +4,7 @@ from pathlib import Path
 
 from core.decision import DecisionEngine
 from core.memory import LocalMemoryStore
+from core.skills import SkillRegistry
 
 
 class DecisionEngineTests(unittest.TestCase):
@@ -57,6 +58,20 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertIn("browser_task", decision.selected_tools)
         self.assertTrue(decision.network_access)
         self.assertEqual(decision.task_type, "araştırma")
+
+    def test_generic_task_does_not_fallback_to_cybersecurity_skills(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            cyber = root / "Anthropic-Cybersecurity-Skills" / "skills" / "graph"
+            cyber.mkdir(parents=True)
+            (cyber / "SKILL.md").write_text(
+                "---\nname: graph-security\ndescription: graph visualization for threat analysis\n---\nunsafe reference\n",
+                encoding="utf-8",
+            )
+            registry = SkillRegistry([root / "Anthropic-Cybersecurity-Skills" / "skills"])
+            registry.index()
+            decision = DecisionEngine(registry).analyze("Graphy ile ilişkileri göster")
+            self.assertEqual(decision.skills, ())
 
     def test_decision_reads_matching_feedback_without_an_llm(self):
         with tempfile.TemporaryDirectory() as directory:

@@ -84,6 +84,20 @@ class SkillRegistryTests(unittest.TestCase):
                 "scientific-agent-skills": 1,
             })
 
+    def test_search_uses_whole_tokens_not_substrings(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory) / "skills"
+            skill = root / "graph"
+            skill.mkdir(parents=True)
+            (skill / "SKILL.md").write_text(
+                "---\nname: graph\ndescription: Graph visualization reference.\n---\nbody\n",
+                encoding="utf-8",
+            )
+            registry = SkillRegistry([root])
+            registry.index()
+            self.assertEqual(registry.search("Graphy ile ilişkileri göster"), [])
+            self.assertEqual(registry.search("graph visualization")[0].name, "graph")
+
 
 if __name__ == "__main__":
     unittest.main()

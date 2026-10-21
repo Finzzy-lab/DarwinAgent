@@ -250,3 +250,9 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - FastAPI WebSocket tipinin lokal scope nedeniyle query parametresi olarak algılanması düzeltildi.
 - Web UI websocket endpoint'i artık gerçek istemcilerden 403 yerine bağlantıyı kabul ediyor.
 - CLI, Web API, MCP, paket metadata'sı ve README v0.6.19'a yükseltildi.
+### v0.6.20 — Skill güvenli fallback yönlendirmesi
+
+- Açık güvenlik konusu olmayan görevlerde Anthropic-Cybersecurity-Skills kaynağı artık genel fallback olarak seçilmiyor.
+- Graphy, dosya ve genel görevlerde gereksiz güvenlik skill bağlamının yüklenmesi engellendi.
+- Açık güvenlik sinyali verildiğinde ilgili profile scoped skill seçimi korunuyor.
+- CLI, Web API, MCP, paket metadata'sı ve README v0.6.20'ye yükseltildi.
