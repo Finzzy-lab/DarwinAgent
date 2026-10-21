@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import threading
 from urllib.parse import urlparse
 from typing import Any
 from uuid import uuid4
@@ -61,8 +62,24 @@ class Agent:
         self.experiments = experiments
         self._turn_tool_calls = 0
         self._turn_errors = 0
+        self._cancel_event = threading.Event()
+
+    def request_cancel(self) -> None:
+        """Ask the current turn to stop at its next cooperative checkpoint."""
+        self._cancel_event.set()
+
+    def _finish_cancelled(self, user_input: str, decision: Decision, step: int) -> str:
+        answer = "Darwin görevi kullanıcı tarafından durduruldu."
+        self._compact_history()
+        self._save_turn(user_input, answer, decision)
+        self._save_session()
+        self._finish_plan(False)
+        self._finish_learning(user_input, False, step)
+        self._emit("completed", {"answer": answer, "interrupted": True})
+        return answer
 
     def run(self, user_input: str) -> str:
+        self._cancel_event.clear()
         if self.learning:
             self.learning.observe_user_input(user_input)
         self._compact_history()
@@ -106,6 +123,8 @@ class Agent:
         self._turn_tool_calls = 0
         self._turn_errors = 0
         for step in range(1, self.max_steps + 1):
+            if self._cancel_event.is_set():
+                return self._finish_cancelled(user_input, decision, step)
             self._emit("step", {"step": step, "max_steps": self.max_steps})
             try:
                 response = self._generate(active_model, decision)
@@ -126,6 +145,8 @@ class Agent:
                 else:
                     self._record_provider_error(user_input, decision, step, exc)
                     raise
+            if self._cancel_event.is_set():
+                return self._finish_cancelled(user_input, decision, step)
             candidate = (response.get("candidates") or [{}])[0]
             content = candidate.get("content", {})
             parts = content.get("parts", [])
@@ -152,6 +173,8 @@ class Agent:
             response_parts = []
             halted_for_repetition = False
             for call in calls:
+                if self._cancel_event.is_set():
+                    return self._finish_cancelled(user_input, decision, step)
                 name = call.get("name", "")
                 args = call.get("args", {})
                 signature = json.dumps({"name": name, "args": args}, ensure_ascii=False, sort_keys=True, default=str)

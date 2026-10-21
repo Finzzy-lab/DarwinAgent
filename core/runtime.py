@@ -102,6 +102,10 @@ class DarwinRuntime:
         """Run one user task through the core agent loop."""
         return self.agent.run(prompt)
 
+    def cancel_task(self) -> None:
+        """Request cooperative cancellation of the active agent turn."""
+        self.agent.request_cancel()
+
     def reset_section(self) -> None:
         self.agent.reset_session()
 

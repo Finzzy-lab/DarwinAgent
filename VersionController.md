@@ -214,3 +214,10 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - Web session API artık event replay verisini tekrar HTTP response içinde taşımıyor
 - event replay yalnızca atomik WebSocket subscription üzerinden yayınlanıyor
 - browser-use import/başlatma sırasındaki işletim sistemi hataları anlaşılır runtime hatasına çevriliyor
+
+### v0.6.14 — Web UI görev iptali ve aktif görev yönetimi
+
+- agent döngüsüne kooperatif iptal sinyali eklendi
+- Web UI aktif görevi durdurma düğmesi kazandı
+- aynı anda ikinci prompt'un kuyruğa alınması engellendi
+- iptal, çalışıyor ve durduruluyor durumları WebSocket üzerinden yayınlanıyor

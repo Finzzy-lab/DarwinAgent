@@ -80,6 +80,23 @@ class RouteFallbackProvider:
 
 
 class AgentTests(unittest.TestCase):
+    def test_active_turn_can_be_cancelled_cooperatively(self):
+        class CancellingProvider(FakeProvider):
+            def __init__(self):
+                super().__init__()
+                self.agent = None
+
+            def generate(self, *args, **kwargs):
+                self.agent.request_cancel()
+                return {"candidates": [{"content": {"parts": [{"text": "geç yanıt"}]}}]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            provider = CancellingProvider()
+            agent = Agent(provider, "model", ToolRegistry(Path(directory), lambda _: True))
+            provider.agent = agent
+            answer = agent.run("uzun görevi başlat")
+            self.assertIn("durduruldu", answer)
+
     def test_research_turn_enables_grounding_automatically(self):
         with tempfile.TemporaryDirectory() as directory:
             provider = FakeProvider()

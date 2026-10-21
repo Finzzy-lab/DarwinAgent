@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import asyncio
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from dataclasses import dataclass
 import secrets
 import threading
@@ -73,8 +73,34 @@ class WebServer:
         self.token = secrets.token_urlsafe(24)
         self.approvals = ApprovalBroker(bus)
         self._executor = ThreadPoolExecutor(max_workers=1, thread_name_prefix="darwin-web")
+        self._active_future: Future[object] | None = None
+        self._prompt_lock = threading.Lock()
         self._server: Any = None
         self._thread: threading.Thread | None = None
+
+    def _run_prompt(self, text: str) -> None:
+        try:
+            self.submit_prompt(text)
+        finally:
+            with self._prompt_lock:
+                self._active_future = None
+
+    def submit_web_prompt(self, text: str) -> bool:
+        with self._prompt_lock:
+            if self._active_future is not None and not self._active_future.done():
+                return False
+            self._active_future = self._executor.submit(self._run_prompt, text)
+            return True
+
+    def interrupt(self) -> bool:
+        with self._prompt_lock:
+            future = self._active_future
+            if future is None or future.done():
+                return False
+            cancel = getattr(self.runtime, "cancel_task", None)
+            if callable(cancel):
+                cancel()
+            return True
 
     def start(self) -> str:
         try:
@@ -84,7 +110,7 @@ class WebServer:
         except ImportError as exc:
             raise RuntimeError("Web modu için 'pip install -e .[web]' çalıştırılmalı.") from exc
 
-        app = FastAPI(title="Darwin-Agent Web UI", version="0.6.13")
+        app = FastAPI(title="Darwin-Agent Web UI", version="0.6.14")
         static_dir = Path(__file__).with_name("static")
 
         def valid_token(value: str | None) -> bool:
@@ -127,12 +153,17 @@ class WebServer:
                                 text = str(incoming.get("text", "")).strip()
                                 if text:
                                     self.bus.emit_from_dict("user_prompt", {"text": text})
-                                    self._executor.submit(self.submit_prompt, text)
+                                    if not self.submit_web_prompt(text):
+                                        await websocket.send_json({"type": "error", "message": "Darwin hâlâ önceki görevi çalıştırıyor."})
+                                        continue
                                     await websocket.send_json({"type": "session_state", "state": "running"})
                             elif message_type == "approve":
                                 self.approvals.resolve(str(incoming.get("request_id", "")), bool(incoming.get("approved")))
                             elif message_type == "interrupt":
-                                await websocket.send_json({"type": "error", "message": "Interrupt henüz desteklenmiyor."})
+                                if self.interrupt():
+                                    await websocket.send_json({"type": "session_state", "state": "cancelling"})
+                                else:
+                                    await websocket.send_json({"type": "error", "message": "Durdurulacak aktif görev yok."})
                             elif message_type == "ping":
                                 await websocket.send_json({"type": "pong"})
                         try:
