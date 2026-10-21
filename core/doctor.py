@@ -13,6 +13,7 @@ from .memory import LocalMemoryStore
 from .skills import SkillRegistry
 from .api_catalog import PublicApiCatalog
 from .tools import ToolRegistry
+from .browser import BrowserUseRunner
 
 
 @dataclass(frozen=True)
@@ -57,7 +58,23 @@ def run_doctor(settings: Settings) -> tuple[Diagnostic, ...]:
         f"{indexed} metadata, {len(valid_skill_paths)} kaynak" + (f", {invalid_skill_paths} geçersiz yol" if invalid_skill_paths else ""),
     ))
 
-    tools = ToolRegistry(workspace, lambda _summary: False, terminal_sandbox=settings.terminal_sandbox, permission_mode="read-only")
+    browser_runner = None
+    if settings.browser_use and importlib.util.find_spec("browser_use") is not None:
+        browser_runner = BrowserUseRunner(
+            "doctor-check",
+            settings.api_key,
+            settings.browser_allowed_domains,
+            settings.browser_max_steps,
+            settings.provider,
+            settings.provider_base_url,
+        )
+    tools = ToolRegistry(
+        workspace,
+        lambda _summary: False,
+        terminal_sandbox=settings.terminal_sandbox,
+        permission_mode="read-only",
+        browser_runner=browser_runner,
+    )
     checks.append(Diagnostic("tools", bool(tools.declarations()), f"{len(tools.declarations())} araç"))
 
     web_dependencies = all(importlib.util.find_spec(name) is not None for name in ("fastapi", "uvicorn"))

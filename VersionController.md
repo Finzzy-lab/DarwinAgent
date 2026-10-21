@@ -238,3 +238,10 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - Web UI Graphy kartlarına yakınlaştırma, uzaklaştırma, sıfırlama ve sürükleyerek gezinme eklendi.
 - Graphy kenarları yön okları ve varsa kenar etiketleriyle gösteriliyor.
 - Sürüm kaynakları, Web API, MCP ve CLI banner ile birlikte v0.6.17'ye yükseltildi.
+### v0.6.18 — Browser-use aksiyon görünürlüğü
+
+- Browser-use click, type, scroll, tab, screenshot ve navigasyon aksiyonları Web UI aktivite akışına bağlandı.
+- Typed text içeriği EventBus'a aktarılmıyor; yalnızca uzunluk ve hassasiyet bilgisi tutuluyor.
+- “web'de ara”, “web search” ve benzeri istekler browser-task kararına yönlendiriliyor.
+- Doctor, browser-use etkinken browser aracının kayıtlı olduğunu da doğruluyor.
+- CLI, Web API, MCP, paket metadata'sı ve README v0.6.18'e yükseltildi.

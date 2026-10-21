@@ -51,6 +51,11 @@ class DecisionEngineTests(unittest.TestCase):
         self.assertIn("browser_task", decision.selected_tools)
         self.assertTrue(decision.network_access)
         self.assertTrue(decision.requires_approval)
+
+    def test_web_search_routes_to_browser_task(self):
+        decision = DecisionEngine().analyze("web'de ara ve güncel kaynakları bul")
+        self.assertIn("browser_task", decision.selected_tools)
+        self.assertTrue(decision.network_access)
         self.assertEqual(decision.task_type, "araştırma")
 
     def test_decision_reads_matching_feedback_without_an_llm(self):

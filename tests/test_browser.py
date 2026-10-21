@@ -75,6 +75,30 @@ class BrowserUseRunnerTests(unittest.TestCase):
         self.assertEqual(received[1].kind, "browser_search")
         self.assertEqual(received[2].kind, "web_sources")
 
+    def test_bridges_browser_actions_without_forwarding_typed_text(self):
+        received = []
+
+        class FakeBus:
+            def on(self, pattern, handler):
+                self.handler = handler
+
+        class FakeSession:
+            def __init__(self):
+                self.event_bus = FakeBus()
+
+        class TypeTextEvent:
+            def model_dump(self, mode="json"):
+                return {"text": "secret password", "is_sensitive": True, "node": {"id": 1}}
+
+        runner = BrowserUseRunner("model", "key", ("example.com",), event_sink=received.append)
+        session = FakeSession()
+        runner._bridge_events(session)
+        session.event_bus.handler(TypeTextEvent())
+        self.assertEqual(received[0].kind, "browser_action")
+        self.assertNotIn("secret password", received[0].data)
+        self.assertEqual(received[0].data["text_length"], 15)
+        self.assertTrue(received[0].data["sensitive"])
+
 
 if __name__ == "__main__":
     unittest.main()

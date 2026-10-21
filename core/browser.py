@@ -61,6 +61,23 @@ class BrowserUseRunner:
                     }]})
             elif name in {"TabCreatedEvent", "TabClosedEvent", "AgentFocusChangedEvent"}:
                 self._emit("browser_tab", {"event": name.removesuffix("Event"), **payload})
+            elif name in {
+                "NavigateToUrlEvent", "ClickElementEvent", "ClickCoordinateEvent",
+                "TypeTextEvent", "ScrollEvent", "SwitchTabEvent", "CloseTabEvent",
+                "ScreenshotEvent", "BrowserStateRequestEvent", "GoBackEvent",
+                "GoForwardEvent", "RefreshEvent", "WaitEvent", "SendKeysEvent",
+            }:
+                # Do not forward typed text or raw DOM/screenshot payloads. The
+                # UI needs an audit trail of the action, not credentials or a
+                # potentially very large browser state object.
+                safe: dict[str, object] = {"action": name.removesuffix("Event")}
+                for key in ("url", "direction", "amount", "target_id", "button", "full_page", "new_tab"):
+                    if key in payload:
+                        safe[key] = payload[key]
+                if name == "TypeTextEvent":
+                    safe["sensitive"] = bool(payload.get("is_sensitive"))
+                    safe["text_length"] = len(str(payload.get("text", "")))
+                self._emit("browser_action", safe)
             elif name in {"BrowserStartEvent", "BrowserConnectedEvent", "BrowserStoppedEvent", "BrowserErrorEvent"}:
                 self._emit("browser_lifecycle", {"event": name.removesuffix("Event"), **payload})
 

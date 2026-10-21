@@ -41,6 +41,22 @@ class DoctorTests(unittest.TestCase):
             sandbox = next(item for item in diagnostics if item.name == "terminal sandbox")
             self.assertFalse(sandbox.ok)
 
+    def test_doctor_includes_browser_tool_when_browser_use_is_enabled(self):
+        with tempfile.TemporaryDirectory() as directory:
+            settings = Settings(
+                api_key="test",
+                workspace=Path(directory),
+                terminal_sandbox=False,
+                browser_use=True,
+                browser_allowed_domains=("example.com",),
+            )
+            with patch("core.doctor.importlib.util.find_spec", return_value=object()), patch(
+                "core.doctor.PublicApiCatalog.load", return_value=1
+            ):
+                diagnostics = run_doctor(settings)
+            tools = next(item for item in diagnostics if item.name == "tools")
+            self.assertIn("20 araç", tools.detail)
+
 
 if __name__ == "__main__":
     unittest.main()
