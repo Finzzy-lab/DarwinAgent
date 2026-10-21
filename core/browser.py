@@ -109,7 +109,7 @@ class BrowserUseRunner:
                 browser_module = importlib.import_module("browser_use.browser")
                 BrowserProfile = getattr(browser_module, "BrowserProfile")
                 BrowserSession = getattr(browser_module, "BrowserSession")
-        except (ImportError, AttributeError) as exc:
+        except (ImportError, AttributeError, OSError) as exc:
             raise RuntimeError(
                 "browser-use kurulu değil. İsteğe bağlı entegrasyon için browser-use deposunu "
                 "pip ile kurun veya DARWIN_BROWSER_USE=0 bırakın."

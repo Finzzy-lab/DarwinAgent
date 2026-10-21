@@ -208,3 +208,9 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - browser modu etkinse yerel bootstrap `browser-use` paketini de kontrol eder
 - `install.sh`, browser-use CLI mevcutsa Chromium kurulum adımını çalıştırır
 - Web UI, CLI, MCP, VS Code ve paket metadata sürümleri `0.6.12` oldu
+
+### v0.6.13 — Web session metadata'sının daraltılması ve browser hata yönetimi
+
+- Web session API artık event replay verisini tekrar HTTP response içinde taşımıyor
+- event replay yalnızca atomik WebSocket subscription üzerinden yayınlanıyor
+- browser-use import/başlatma sırasındaki işletim sistemi hataları anlaşılır runtime hatasına çevriliyor
