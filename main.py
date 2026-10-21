@@ -10,6 +10,7 @@ from pathlib import Path
 
 DEPENDENCIES = ("rich>=13.7", "prompt_toolkit>=3.0.43")
 WEB_DEPENDENCIES = ("fastapi>=0.115", "uvicorn>=0.30")
+BROWSER_DEPENDENCIES = ("browser-use>=0.11.0",)
 
 
 def _venv_python(venv: Path) -> Path:
@@ -32,9 +33,12 @@ def bootstrap_environment() -> None:
             print("Darwin ilk çalıştırma için yerel Python ortamını hazırlıyor...")
             subprocess.check_call([sys.executable, "-m", "venv", str(venv)])
         web_requested = "--web" in sys.argv
+        browser_requested = os.environ.get("DARWIN_BROWSER_USE", "0").lower() in {"1", "true", "yes", "on"}
         imports = "import rich, prompt_toolkit"
         if web_requested:
             imports += ", fastapi, uvicorn, web"
+        if browser_requested:
+            imports += ", importlib.util; assert importlib.util.find_spec('browser_use')"
         dependency_check = subprocess.run(
             [str(target_python), "-c", imports],
             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -43,7 +47,7 @@ def bootstrap_environment() -> None:
             print("Darwin eksik Python gereksinimlerini kuruyor...")
             subprocess.check_call([
                 str(target_python), "-m", "pip", "install", "--disable-pip-version-check",
-                *DEPENDENCIES, *(WEB_DEPENDENCIES if web_requested else ()),
+                *DEPENDENCIES, *(WEB_DEPENDENCIES if web_requested else ()), *(BROWSER_DEPENDENCIES if browser_requested else ()),
             ])
         environment = os.environ.copy()
         environment["DARWIN_BOOTSTRAPPED"] = "1"

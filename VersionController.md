@@ -177,3 +177,34 @@ agent'ın oluşturduğu graph verisini Graphy görünümünde sunmaktır:
 - `create_graph` aracı yapılandırılmış Graphy artifact üretir
 - Graphy düğüm ve bağlantıları Web UI içinde SVG olarak çizilir
 - sürüm metadata'sı `0.6.9`a yükseltildi
+
+### v0.6.10 — Web UI session güvenilirliği ve durum görünümü
+
+Ana tema, WebSocket session akışındaki event kaybını ve tekrarlarını gidermek
+ve Web UI durumunu daha anlaşılır hale getirmektir:
+
+- EventBus replay snapshot'ı subscription ile atomik hale getirildi
+- Web UI reconnect sırasında event id deduplication kullanıyor
+- Web UI kullanıcı mesajlarını ve streaming olmayan cevapları gösteriyor
+- tool hataları ve bağlantı durumu görünür hale getirildi
+- güvenli DOM metin oluşturma ve HTTPS uyumlu WebSocket protokolü eklendi
+- Web UI header'ına event sayacı eklendi
+
+### v0.6.11 — Entegrasyon doctor kontrolleri ve offline doctor düzeltmesi
+
+Ana tema, kurulu araç/skill/web bağımlılıklarının daha doğru raporlanmasıdır:
+
+- doctor artık araç kataloğunu ve Web UI bağımlılıklarını kontrol eder
+- etkin browser-use kurulumu ayrıca raporlanır
+- geçersiz skill yolları başarısız diagnostic olarak görünür
+- `darwin --doctor` API anahtarı olmadan çalışabilir
+- test kapsamındaki yeni Graphy ve Web UI akışları güncellendi
+
+### v0.6.12 — Browser-use bootstrap ve Chromium kurulum akışı
+
+Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
+üzerinden tutarlı biçimde hazırlanmasıdır:
+
+- browser modu etkinse yerel bootstrap `browser-use` paketini de kontrol eder
+- `install.sh`, browser-use CLI mevcutsa Chromium kurulum adımını çalıştırır
+- Web UI, CLI, MCP, VS Code ve paket metadata sürümleri `0.6.12` oldu

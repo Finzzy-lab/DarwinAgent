@@ -9,6 +9,7 @@
     * { box-sizing:border-box; } body { margin:0; background:var(--bg); color:var(--text); font:14px ui-monospace,SFMono-Regular,Menlo,monospace; }
     header { height:56px; display:flex; align-items:center; justify-content:space-between; padding:0 22px; border-bottom:1px solid var(--line); background:#0d1013; }
     header strong { color:var(--cyan); font-size:16px; } header span { color:var(--muted); font-size:12px; }
+    #connection[data-state="running"] { color:var(--cyan); } #connection[data-state="error"] { color:var(--red); }
     main { display:grid; grid-template-columns:260px minmax(0,1fr) 300px; height:calc(100vh - 56px); }
     aside, section { min-height:0; padding:18px; overflow:auto; } aside { border-right:1px solid var(--line); background:#15191e; } #activity { border-left:1px solid var(--line); background:#15191e; }
     h3 { margin:0 0 12px; color:var(--cyan); font-size:12px; text-transform:uppercase; letter-spacing:.08em; } .meta { margin:0 0 22px; }
@@ -23,7 +24,7 @@
   </style>
 </head>
 <body>
-  <header><strong>✻ Darwin-Agent</strong><span id="connection">bağlanıyor…</span></header>
+  <header><strong>✻ Darwin-Agent</strong><span><span id="event-count">0 event</span> · <span id="connection" data-state="connecting">bağlanıyor…</span></span></header>
   <main>
     <aside><h3>Session</h3><div class="meta" id="meta"></div><h3>Web kaynakları</h3><div id="sources" class="muted">Henüz kaynak yok.</div></aside>
     <section><div id="feed"></div><form id="composer"><input id="prompt" autocomplete="off" placeholder="bir görev yaz"><button>Gönder</button></form></section>
@@ -33,6 +34,9 @@
     const params = new URLSearchParams(location.search), token = params.get('token');
     const feed = document.querySelector('#feed'), activity = document.querySelector('#activity-feed'), sources = document.querySelector('#sources');
     const text = value => typeof value === 'string' ? value : JSON.stringify(value, null, 2);
+    const seenEvents = new Set(); let activeAssistant = null;
+    function state(value, label=value) { const node=document.querySelector('#connection'); node.dataset.state=value; node.textContent=label; }
+    function send(message) { if(!socket || socket.readyState !== WebSocket.OPEN) { state('error','bağlantı bekleniyor'); return false; } socket.send(JSON.stringify(message)); return true; }
     function add(target, value, cls='event') { const node=document.createElement('div'); node.className=cls; node.textContent=value; target.appendChild(node); target.scrollTop=target.scrollHeight; return node; }
     function graphView(card, artifact) {
       const data=artifact.data||{}, nodes=Array.isArray(data.nodes)?data.nodes:[], edges=Array.isArray(data.edges)?data.edges:[], width=560, height=Math.max(180, Math.ceil(nodes.length/4)*92);
@@ -44,9 +48,10 @@
     }
     function eventView(event) {
       const d=event.data||{}, kind=event.kind;
-      if (kind==='assistant_delta') { let node=feed.lastElementChild; if(!node||!node.classList.contains('assistant')) node=add(feed,'','event assistant'); node.textContent += d.text||''; return; }
+      if (kind==='user_prompt') { add(feed,`❯ ${d.text||''}`,'event muted'); return; }
+      if (kind==='assistant_delta') { let node=activeAssistant; if(!node) activeAssistant=add(feed,'','event assistant'); activeAssistant.textContent += d.text||''; return; }
       if (kind==='tool_call') { add(activity,`● ${d.name||'tool'}\n${text(d.arguments||'')}`,'card'); add(feed,`● ${d.name||'tool'}`,'event tool'); return; }
-      if (kind==='tool_result') { add(activity,`⎿ ${d.name||'tool'} tamamlandı`,'card'); return; }
+      if (kind==='tool_result') { const failed=d.result&&d.result.error; add(activity,failed?`⚠ ${d.name||'tool'} başarısız\n${text(d.result)}`:`⎿ ${d.name||'tool'} tamamlandı`,'card'); return; }
       if (kind==='web_sources') { (d.sources||[]).forEach(s=>{ const a=document.createElement('a'); a.href=s.url; a.target='_blank'; a.rel='noreferrer'; a.className='source'; a.textContent=s.title||s.url; sources.appendChild(a); if(s.snippet) { const p=document.createElement('div'); p.className='muted'; p.textContent=s.snippet; sources.appendChild(p); } }); return; }
       if (kind==='browser_started') { add(activity,`🌐 browser başladı\n${d.task||''}`,'card'); return; }
       if (kind==='browser_search') { add(activity,`⌕ arama · ${d.engine||'web'}\n${d.url||''}`,'card'); return; }
@@ -57,12 +62,13 @@
       if (kind==='approval_requested') { const card=add(activity,`⚠ ${d.summary}`,'card'); ['Onayla','Reddet'].forEach((label,i)=>{ const b=document.createElement('button'); b.textContent=label; b.style.margin='8px 5px 0 0'; b.onclick=()=>{ socket.send(JSON.stringify({type:'approve',request_id:d.request_id,approved:i===0})); card.remove(); }; card.appendChild(b); }); return; }
       if (kind==='error') { add(feed,`⚠ ${d.error||'sağlayıcı hatası'}`,'event error'); return; }
       if (kind==='decision'||kind==='plan'||kind==='step'||kind==='model_fallback') add(activity,`${kind}: ${text(d)}`,'card');
-      if (kind==='completed') add(feed,'✓ yanıt tamamlandı','event muted');
+      if (kind==='completed') { if(d.answer && !activeAssistant) add(feed,d.answer,'event assistant'); else if(d.answer && activeAssistant && !activeAssistant.textContent.trim()) activeAssistant.textContent=d.answer; add(feed,'✓ yanıt tamamlandı','event muted'); activeAssistant=null; state('idle','hazır'); }
     }
     let socket;
-    function connect() { socket=new WebSocket(`ws://${location.host}/ws`); socket.onopen=()=>{ socket.send(JSON.stringify({type:'auth',token})); document.querySelector('#connection').textContent='bağlı'; }; socket.onclose=()=>{ document.querySelector('#connection').textContent='bağlantı koptu'; setTimeout(connect,1500); }; socket.onmessage=e=>{ const m=JSON.parse(e.data); if(m.type==='event_replay') m.events.forEach(eventView); if(m.type==='event') eventView(m.event); }; }
-    document.querySelector('#composer').onsubmit=e=>{ e.preventDefault(); const input=document.querySelector('#prompt'); if(input.value.trim()) { add(feed,`❯ ${input.value}`,'event muted'); socket.send(JSON.stringify({type:'prompt',text:input.value})); input.value=''; } };
-    fetch(`/api/session?token=${encodeURIComponent(token||'')}`).then(r=>r.json()).then(s=>{ document.querySelector('#meta').innerHTML=`<div><span class="label">model</span>${s.model}</div><div><span class="label">provider</span>${s.provider}</div><div><span class="label">session</span>${s.session_id}</div><div><span class="label">workspace</span>${s.workspace}</div>`; }); connect();
+    function render(event) { if(event && event.id != null) { if(seenEvents.has(event.id)) return; seenEvents.add(event.id); document.querySelector('#event-count').textContent=`${seenEvents.size} event`; } eventView(event); }
+    function connect() { const protocol=location.protocol==='https:'?'wss':'ws'; socket=new WebSocket(`${protocol}://${location.host}/ws`); socket.onopen=()=>{ send({type:'auth',token}); state('connected','bağlı'); }; socket.onclose=()=>{ state('error','bağlantı koptu'); setTimeout(connect,1500); }; socket.onerror=()=>state('error','bağlantı hatası'); socket.onmessage=e=>{ const m=JSON.parse(e.data); if(m.type==='event_replay') m.events.forEach(render); if(m.type==='event') render(m.event); if(m.type==='session_state') state(m.state,m.state==='running'?'çalışıyor':'hazır'); if(m.type==='error') add(feed,`⚠ ${m.message||'Web UI hatası'}`,'event error'); }; }
+    document.querySelector('#composer').onsubmit=e=>{ e.preventDefault(); const input=document.querySelector('#prompt'), value=input.value.trim(); if(value && send({type:'prompt',text:value})) input.value=''; };
+    fetch(`/api/session?token=${encodeURIComponent(token||'')}`).then(r=>{ if(!r.ok) throw new Error('Session doğrulanamadı'); return r.json(); }).then(s=>{ const meta=document.querySelector('#meta'); [['model',s.model],['provider',s.provider],['session',s.session_id],['workspace',s.workspace]].forEach(([label,value])=>{ const row=document.createElement('div'), key=document.createElement('span'); key.className='label'; key.textContent=label; row.append(key,document.createTextNode(String(value||''))); meta.appendChild(row); }); }).catch(error=>{ state('error',error.message); add(feed,`⚠ ${error.message}`,'event error'); }); connect();
   </script>
 </body>
 </html>

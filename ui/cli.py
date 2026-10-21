@@ -61,7 +61,7 @@ from core.provider_factory import create_provider
 from core.runtime import DarwinRuntime
 
 # ───────────────────────────── Ayarlar ──────────────────────────────
-DARWIN_VERSION = "0.6.9"
+DARWIN_VERSION = "0.6.12"
 ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
 ACCENT_2 = "#8a63d2"   # ikincil renk
 
@@ -1049,7 +1049,7 @@ def main() -> int:
     try:
         if args.analyze:
             return analyze_only(args.analyze)
-        settings = Settings.from_environment(args.workspace or Path.cwd())
+        settings = Settings.from_environment(args.workspace or Path.cwd(), require_api_key=not args.doctor)
         if args.doctor:
             return run_doctor_cli(settings)
         if args.no_sandbox:

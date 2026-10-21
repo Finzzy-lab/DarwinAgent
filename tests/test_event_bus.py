@@ -37,6 +37,15 @@ class EventBusTests(unittest.TestCase):
             subscription.queue.get_nowait()
         subscription.close()
 
+    def test_subscribe_with_replay_closes_the_replay_gap(self):
+        bus = EventBus("session-1")
+        bus.emit(AgentEvent("before", {}))
+        subscription, replay = bus.subscribe_with_replay()
+        bus.emit(AgentEvent("after", {}))
+        self.assertEqual([item["kind"] for item in replay], ["before"])
+        self.assertEqual(subscription.queue.get_nowait()["kind"], "after")
+        subscription.close()
+
 
 if __name__ == "__main__":
     unittest.main()

@@ -7,6 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 import secrets
 import threading
+import queue
 from pathlib import Path
 from typing import Any, Callable
 
@@ -83,7 +84,7 @@ class WebServer:
         except ImportError as exc:
             raise RuntimeError("Web modu için 'pip install -e .[web]' çalıştırılmalı.") from exc
 
-        app = FastAPI(title="Darwin-Agent Web UI", version="0.6.9")
+        app = FastAPI(title="Darwin-Agent Web UI", version="0.6.12")
         static_dir = Path(__file__).with_name("static")
 
         def valid_token(value: str | None) -> bool:
@@ -113,8 +114,8 @@ class WebServer:
                 if auth.get("type") != "auth" or not valid_token(auth.get("token")):
                     await websocket.close(code=1008)
                     return
-                await websocket.send_json({"type": "event_replay", "events": self.bus.replay()})
-                subscription = self.bus.subscribe()
+                subscription, replay = self.bus.subscribe_with_replay()
+                await websocket.send_json({"type": "event_replay", "events": replay})
                 try:
                     while True:
                         try:
@@ -126,6 +127,7 @@ class WebServer:
                             if message_type == "prompt":
                                 text = str(incoming.get("text", "")).strip()
                                 if text:
+                                    self.bus.emit_from_dict("user_prompt", {"text": text})
                                     self._executor.submit(self.submit_prompt, text)
                                     await websocket.send_json({"type": "session_state", "state": "running"})
                             elif message_type == "approve":
@@ -137,7 +139,7 @@ class WebServer:
                         try:
                             while True:
                                 await websocket.send_json({"type": "event", "event": subscription.queue.get_nowait()})
-                        except Exception:
+                        except queue.Empty:
                             pass
                 finally:
                     subscription.close()

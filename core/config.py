@@ -99,7 +99,7 @@ class Settings:
     config_path: Path | None = None
 
     @classmethod
-    def from_environment(cls, workspace: Path | None = None) -> "Settings":
+    def from_environment(cls, workspace: Path | None = None, require_api_key: bool = True) -> "Settings":
         workspace = (workspace or Path.cwd()).resolve()
         if not workspace.is_dir():
             raise RuntimeError(f"Workspace klasörü bulunamadı: {workspace}")
@@ -119,7 +119,7 @@ class Settings:
         if provider not in {"gemini", "openai-compatible"}:
             raise RuntimeError(f"Desteklenmeyen sağlayıcı: {provider}")
         api_key = os.getenv("GEMINI_API_KEY", "").strip() if provider == "gemini" else os.getenv("DARWIN_PROVIDER_API_KEY", os.getenv("OPENAI_API_KEY", "")).strip()
-        if provider != "openai-compatible" and not api_key:
+        if require_api_key and provider != "openai-compatible" and not api_key:
             raise RuntimeError(
                 "GEMINI_API_KEY bulunamadı. ~/.config/darwin/.env veya çalışma "
                 "klasöründeki .env dosyasına GEMINI_API_KEY=... ekleyin."

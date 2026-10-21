@@ -132,6 +132,9 @@ fi
 echo "Darwin kuruluyor..."
 if [[ "${install_browser:-0}" == "1" ]]; then
   "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[browser,web]"
+  if command -v "${VENV_DIR}/bin/browser-use" >/dev/null 2>&1; then
+    "${VENV_DIR}/bin/browser-use" install
+  fi
 else
   "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[web]"
 fi

@@ -29,6 +29,8 @@ class DoctorTests(unittest.TestCase):
             self.assertIn("workspace", names)
             self.assertIn("hafıza izinleri", names)
             self.assertIn("public-apis", names)
+            self.assertIn("tools", names)
+            self.assertIn("web bağımlılıkları", names)
             self.assertTrue(all(item.ok for item in diagnostics))
 
     def test_doctor_fails_when_sandbox_is_enabled_without_bwrap(self):

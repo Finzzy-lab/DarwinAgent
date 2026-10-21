@@ -97,6 +97,18 @@ class EventBus:
             self._subscribers.add(subscriber)
         return EventSubscription(self, subscriber)
 
+    def subscribe_with_replay(self, max_queue: int = 256) -> tuple[EventSubscription, list[dict[str, Any]]]:
+        """Subscribe and snapshot the replay buffer atomically.
+
+        Consumers can send the snapshot after subscribing without creating a
+        gap in which an event emitted by another thread would be lost.
+        """
+        subscriber: queue.Queue[dict[str, Any]] = queue.Queue(maxsize=max(1, max_queue))
+        with self._lock:
+            replay = [dict(item) for item in self._events]
+            self._subscribers.add(subscriber)
+        return EventSubscription(self, subscriber), replay
+
     def unsubscribe(self, subscriber: queue.Queue[dict[str, Any]]) -> None:
         with self._lock:
             self._subscribers.discard(subscriber)

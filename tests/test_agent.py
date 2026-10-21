@@ -170,7 +170,7 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(provider.calls, 2)
             self.assertEqual(
                 provider.declarations[0],
-                ["list_files", "read_file", "search_files", "inspect_codebase", "git_status", "git_diff", "write_file", "edit_file", "run_terminal", "run_tests", "create_checkpoint", "checkpoint_diff", "rollback_checkpoint", "create_worktree", "remove_worktree", "create_branch", "commit_changes", "create_pull_request"],
+            ["list_files", "read_file", "search_files", "inspect_codebase", "git_status", "git_diff", "write_file", "edit_file", "run_terminal", "run_tests", "create_checkpoint", "checkpoint_diff", "rollback_checkpoint", "create_worktree", "remove_worktree", "create_branch", "commit_changes", "create_pull_request", "create_graph"],
             )
             self.assertEqual(len(approvals), 1)
             self.assertEqual((Path(directory) / "result.txt").read_text(encoding="utf-8"), "hazır")

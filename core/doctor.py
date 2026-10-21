@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import importlib.util
 import shutil
 from dataclasses import dataclass
 from pathlib import Path
@@ -11,6 +12,7 @@ from .config import Settings
 from .memory import LocalMemoryStore
 from .skills import SkillRegistry
 from .api_catalog import PublicApiCatalog
+from .tools import ToolRegistry
 
 
 @dataclass(frozen=True)
@@ -46,9 +48,24 @@ def run_doctor(settings: Settings) -> tuple[Diagnostic, ...]:
     else:
         checks.append(Diagnostic("terminal sandbox", True, "ayar ile devre dışı"))
 
-    registry = SkillRegistry(settings.skill_paths)
+    valid_skill_paths = tuple(path for path in settings.skill_paths if path.is_dir())
+    registry = SkillRegistry(valid_skill_paths)
     indexed = registry.index()
-    checks.append(Diagnostic("skills", bool(settings.skill_paths), f"{indexed} metadata, {len(settings.skill_paths)} kaynak"))
+    invalid_skill_paths = len(settings.skill_paths) - len(valid_skill_paths)
+    checks.append(Diagnostic(
+        "skills", bool(valid_skill_paths) and invalid_skill_paths == 0 and indexed > 0,
+        f"{indexed} metadata, {len(valid_skill_paths)} kaynak" + (f", {invalid_skill_paths} geçersiz yol" if invalid_skill_paths else ""),
+    ))
+
+    tools = ToolRegistry(workspace, lambda _summary: False, terminal_sandbox=settings.terminal_sandbox, permission_mode="read-only")
+    checks.append(Diagnostic("tools", bool(tools.declarations()), f"{len(tools.declarations())} araç"))
+
+    web_dependencies = all(importlib.util.find_spec(name) is not None for name in ("fastapi", "uvicorn"))
+    checks.append(Diagnostic("web bağımlılıkları", web_dependencies, "FastAPI/Uvicorn hazır" if web_dependencies else "FastAPI veya Uvicorn eksik"))
+
+    if settings.browser_use:
+        browser_available = importlib.util.find_spec("browser_use") is not None
+        checks.append(Diagnostic("browser-use", browser_available, "browser-use hazır" if browser_available else "browser-use eksik"))
 
     catalog_path = settings.api_catalog_path or Path(__file__).resolve().parents[2] / "Github" / "public-apis" / "README.md"
     catalog = PublicApiCatalog(catalog_path)
