@@ -132,8 +132,19 @@ fi
 echo "Darwin kuruluyor..."
 if [[ "${install_browser:-0}" == "1" ]]; then
   "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[browser,web]"
-  if command -v "${VENV_DIR}/bin/browser-use" >/dev/null 2>&1; then
-    "${VENV_DIR}/bin/browser-use" install
+  if command -v uvx >/dev/null 2>&1; then
+    UVX_BIN="$(command -v uvx)"
+  elif [[ -x "${VENV_DIR}/bin/uvx" ]]; then
+    UVX_BIN="${VENV_DIR}/bin/uvx"
+  else
+    echo "Browser-use Chromium kurulumu için uv hazırlanıyor..."
+    "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check uv
+    UVX_BIN="${VENV_DIR}/bin/uvx"
+  fi
+  if [[ -x "${UVX_BIN}" ]] || command -v "${UVX_BIN}" >/dev/null 2>&1; then
+    "${UVX_BIN}" playwright install chromium --no-shell
+  else
+    echo "Uyarı: uvx bulunamadı; Chromium otomatik kurulamadı." >&2
   fi
 else
   "${VENV_DIR}/bin/python" -m pip install --disable-pip-version-check -e "${PROJECT_ROOT}[web]"

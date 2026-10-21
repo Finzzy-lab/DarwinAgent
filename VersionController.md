@@ -227,3 +227,9 @@ Ana tema, browser-use eklentisinin `python main.py` ve kurulum sihirbazı
 - provider artık her turda yalnızca karar katmanının seçtiği araç deklarasyonlarını görür
 - seçilmeyen araçların modele açık görünmesi ve gereksiz hata turu üretmesi engellendi
 - araç/skill güvenlik sınırı için agent test beklentileri güncellendi
+
+### v0.6.16 — Browser-use uvx fallback kurulumu
+
+- browser-use kurulumu artık sistemde `uvx` yoksa sanal ortam içine `uv` kurar
+- Chromium kurulumu doğrudan Darwin kurulum akışında `uvx playwright install` ile yapılır
+- browser-use CLI'nin `uvx` eksikliği nedeniyle yarıda kalması giderildi
