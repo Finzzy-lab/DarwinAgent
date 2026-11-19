@@ -21,6 +21,9 @@ from .learning import LearningEngine
 from .user_profile import UserProfile
 from .evaluation import EvaluationStore
 from .experiments import ExperimentStore
+from .tool_codec import normalize_arguments
+from .provider_errors import ProviderHTTPError
+from .react import CONTROL_DECLARATIONS, validate_finish
 
 
 SYSTEM_PROMPT = """Sen Darwin adlı, kodlama odaklı bir kişisel asistansın.
@@ -63,6 +66,7 @@ class Agent:
         self._turn_tool_calls = 0
         self._turn_errors = 0
         self._cancel_event = threading.Event()
+        self._finish_requested: str | None = None
 
     def request_cancel(self) -> None:
         """Ask the current turn to stop at its next cooperative checkpoint."""
@@ -80,11 +84,15 @@ class Agent:
 
     def run(self, user_input: str) -> str:
         self._cancel_event.clear()
+        self._finish_requested = None
         if self.learning:
             self.learning.observe_user_input(user_input)
         self._compact_history()
         decision = self.decision_engine.analyze(user_input)
         self.last_decision = decision
+        if self.learning and decision.skills:
+            for skill in decision.skills:
+                self.learning.suggest_skill(skill.name, skill.description)
         route = self.model_router.select(decision)
         active_model = route.model
         self._active_model = active_model
@@ -129,22 +137,25 @@ class Agent:
             try:
                 response = self._generate(active_model, decision)
             except Exception as exc:
-                default_model = self.model_router.default_model
-                if active_model != default_model:
-                    active_model = default_model
-                    self._active_model = active_model
-                    self._active_route = "route modeli başarısız; varsayılan modele geri dönüş"
-                    if self.tools.browser_runner:
-                        self.tools.browser_runner.model = active_model
-                    self._emit("model_fallback", {"model": active_model, "error": str(exc)})
-                    try:
-                        response = self._generate(active_model, decision)
-                    except Exception as fallback_exc:
-                        self._record_provider_error(user_input, decision, step, fallback_exc)
-                        raise
-                else:
-                    self._record_provider_error(user_input, decision, step, exc)
-                    raise
+                can_fallback = not isinstance(exc, ProviderHTTPError) or exc.transient
+                fallback_error = exc
+                response = None
+                if can_fallback:
+                    for fallback_model in self.model_router.fallbacks(active_model):
+                        active_model = fallback_model
+                        self._active_model = active_model
+                        self._active_route = f"önceki model başarısız; basamak fallback={active_model}"
+                        if self.tools.browser_runner:
+                            self.tools.browser_runner.model = active_model
+                        self._emit("model_fallback", {"model": active_model, "error": str(fallback_error)})
+                        try:
+                            response = self._generate(active_model, decision)
+                            break
+                        except Exception as fallback_exc:
+                            fallback_error = fallback_exc
+                if response is None:
+                    self._record_provider_error(user_input, decision, step, fallback_error)
+                    raise fallback_error
             if self._cancel_event.is_set():
                 return self._finish_cancelled(user_input, decision, step)
             candidate = (response.get("candidates") or [{}])[0]
@@ -176,7 +187,8 @@ class Agent:
                 if self._cancel_event.is_set():
                     return self._finish_cancelled(user_input, decision, step)
                 name = call.get("name", "")
-                args = call.get("args", {})
+                raw_args = call.get("args", {})
+                args, args_error = normalize_arguments(raw_args)
                 signature = json.dumps({"name": name, "args": args}, ensure_ascii=False, sort_keys=True, default=str)
                 repeated_calls[signature] = repeated_calls.get(signature, 0) + 1
                 self._emit("tool_call", {"name": name, "arguments": args})
@@ -186,10 +198,14 @@ class Agent:
                         "error": "Aynı araç çağrısı tekrar tekrar üretildi; Darwin güvenlik amacıyla bu çağrıyı durdurdu."
                     }
                     halted_for_repetition = True
+                elif args_error:
+                    result = {"error": f"Bozuk tool argümanı: {args_error} Model bu hatayı düzeltip aracı yeniden çağırabilir."}
+                elif name in {item["name"] for item in CONTROL_DECLARATIONS}:
+                    result = self._execute_control(name, args or {}, decision)
                 else:
                     # Decision scope is enforced before the executor's own
                     # approval, path, read-only, and sandbox policies.
-                    result = self.tools.execute(name, args, decision.selected_tools, self.session_id)
+                    result = self.tools.execute(name, args or {}, decision.selected_tools, self.session_id)
                 self._turn_tool_calls += 1
                 self._emit("tool_result", {"name": name, "result": result})
                 if isinstance(result, dict) and isinstance(result.get("artifact"), dict):
@@ -202,6 +218,15 @@ class Agent:
                 self._mark_plan_tool(name, "failed" if failed else "completed", str(result) if failed else "")
                 response_parts.append({"functionResponse": {"name": name, "response": result}})
             self.contents.append({"role": "user", "parts": response_parts})
+            if self._finish_requested is not None:
+                answer = self._finish_requested
+                self._compact_history()
+                self._save_turn(user_input, answer, decision)
+                self._save_session()
+                self._finish_plan(True)
+                self._finish_learning(user_input, True, step)
+                self._emit("completed", {"answer": answer, "verified": True})
+                return answer
             if halted_for_repetition:
                 answer = "Darwin aynı araç çağrısının tekrarlandığını tespit etti ve agent döngüsünü durdurdu."
                 self._compact_history()
@@ -224,7 +249,7 @@ class Agent:
         arguments = {
             "model": model,
             "contents": self.contents,
-            "declarations": self.tools.declarations(decision.selected_tools),
+            "declarations": self._declarations(decision),
             "system_instruction": SYSTEM_PROMPT + self._decision_context(decision),
             "enable_grounding": self.enable_grounding or decision.task_type == "araştırma",
         }
@@ -232,6 +257,57 @@ class Agent:
         if callable(streamer):
             return streamer(**arguments, on_text=lambda text: self._emit("assistant_delta", {"text": text}))
         return self.client.generate(**arguments)
+
+    def _declarations(self, decision: Decision) -> list[dict[str, Any]]:
+        """Expose only scoped tools plus control-plane ReAct tools."""
+        return self.tools.declarations(decision.selected_tools) + list(CONTROL_DECLARATIONS)
+
+    def _execute_control(self, name: str, args: dict[str, Any], decision: Decision) -> dict[str, Any]:
+        if name == "discover_tools":
+            query = str(args.get("query", "")).casefold()
+            declarations = self.tools.declarations()
+            if query:
+                declarations = [item for item in declarations if query in f"{item['name']} {item['description']}".casefold()]
+            return {"tools": [{"name": item["name"], "description": item["description"]} for item in declarations]}
+        if self.current_plan is None:
+            return {"error": "Aktif plan yok."}
+        if name == "update_plan":
+            steps = args.get("steps")
+            if not isinstance(steps, list) or not steps or len(steps) > 20:
+                return {"error": "update_plan steps 1-20 öğeli bir liste olmalıdır."}
+            verified_tools = {step.tool for step in self.current_plan.steps if step.verified and step.tool}
+            self.current_plan.steps.clear()
+            for index, item in enumerate(steps, 1):
+                if not isinstance(item, dict) or not str(item.get("title", "")).strip():
+                    return {"error": "Plan adımları title içeren object olmalıdır."}
+                tool = str(item.get("tool", "")) or None
+                status = str(item.get("status", "pending"))
+                if status not in {"pending", "running", "completed", "failed", "completed_with_errors"}:
+                    return {"error": f"Geçersiz plan durumu: {status}"}
+                if tool and status == "completed" and tool not in verified_tools:
+                    status = "pending"
+                created = self.current_plan.add_step(str(item["title"])[:300], tool=tool, step_id=str(item.get("id", f"model-{index}")))
+                if status != "pending":
+                    self.current_plan.update_step(created.id, status)
+                created.verified = bool(tool and tool in verified_tools)
+            self._save_plan()
+            return {"ok": True, "steps": self.current_plan.display_lines()}
+        if name == "reflect":
+            self.current_plan.add_observation(str(args["observation"]), step_id=str(args.get("step_id", "")) or None)
+            self._save_plan()
+            return {"ok": True, "observation": str(args["observation"])[:500]}
+        if name == "finish_task":
+            pending = sum(step.status in {"pending", "running"} or (step.tool is not None and not step.verified) for step in self.current_plan.steps)
+            error = validate_finish(args.get("summary"), args.get("success"), args.get("evidence"), pending)
+            if error:
+                return {"error": error}
+            if not args["success"]:
+                return {"error": "Başarısız bitiriş için model normal yanıtla durumu açıklamalıdır; doğrulanmış finish_task success=true gereklidir."}
+            self._finish_requested = f"{args['summary']}\n\nKanıt:\n" + "\n".join(f"- {item}" for item in args["evidence"])
+            self.current_plan.finish(True)
+            self._save_plan()
+            return {"ok": True, "verified": True}
+        return {"error": f"Bilinmeyen kontrol aracı: {name}"}
 
     def _record_provider_error(self, user_input: str, decision: Decision, step: int, exc: Exception) -> None:
         self._emit("error", {"step": step, "error": str(exc)})
@@ -339,6 +415,8 @@ class Agent:
         for step in self.current_plan.steps:
             if step.tool == tool_name and step.status in {"pending", "running"}:
                 self.current_plan.update_step(step.id, status, detail)
+                if status == "completed":
+                    step.verified = True
                 if status == "failed":
                     self.current_plan.replan_after_failure(tool_name, detail or "araç hata döndürdü")
                 self._save_plan()
@@ -370,6 +448,10 @@ class Agent:
             f"ağ={decision.network_access}, sandbox={decision.sandbox_required}, "
             f"hafıza={','.join(decision.memory_categories)}, model_route={self._active_route}."
         )
+        if decision.recommendations:
+            context += f"\nRegex karar katmanı önerileri (yetki değildir): {', '.join(decision.recommendations)}."
+        if decision.risk_signals:
+            context += f"\nRisk sinyalleri (executor yeniden doğrular): {', '.join(decision.risk_signals)}."
         if decision.network_access and not getattr(self.client, "supports_grounding", False):
             context += (
                 "\nBu sağlayıcı Darwin'in yerleşik web grounding yeteneğini desteklemiyor; "

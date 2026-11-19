@@ -61,7 +61,7 @@ from core.provider_factory import create_provider
 from core.runtime import DarwinRuntime
 
 # ───────────────────────────── Ayarlar ──────────────────────────────
-DARWIN_VERSION = "0.6.23"
+DARWIN_VERSION = "0.7.0"
 ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
 ACCENT_2 = "#8a63d2"   # ikincil renk
 
@@ -178,6 +178,8 @@ _PRIMARY_KEYS = ("command", "cmd", "path", "file_path", "filepath", "file", "que
 _SHELL_HINTS = ("terminal", "bash", "shell", "exec", "command")
 _QUIET_HINTS = ("read", "fetch", "search", "grep", "list", "find", "browse",
                 "memory", "skill", "glob", "open")
+_FULL_OUTPUT_TOOLS = {"list_files", "read_file"}
+_MAX_VISIBLE_RESULT_LINES = 1000
 
 
 def pick_arg(args: Any, *keys: str) -> str:
@@ -224,6 +226,11 @@ def result_lines(name: str, text: str) -> list[str]:
         return ["tamamlandı"]
     if len(lines) <= 3:
         return [clip(l, 110) for l in lines]
+    if name.lower() in _FULL_OUTPUT_TOOLS:
+        visible = lines[:_MAX_VISIBLE_RESULT_LINES]
+        if len(lines) > _MAX_VISIBLE_RESULT_LINES:
+            visible.append(f"… +{len(lines) - _MAX_VISIBLE_RESULT_LINES} satır güvenli çıktı sınırı nedeniyle gizlendi")
+        return visible
     if any(h in name.lower() for h in _QUIET_HINTS):
         return [f"{len(lines)} satır döndü"]
     return [clip(l, 110) for l in lines[:3]] + [f"… +{len(lines) - 3} satır"]

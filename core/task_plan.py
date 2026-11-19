@@ -25,6 +25,7 @@ class PlanStep:
     depends_on: tuple[str, ...] = ()
     attempts: int = 0
     observations: list[str] = field(default_factory=list)
+    verified: bool = False
 
 
 @dataclass
@@ -152,6 +153,7 @@ class TaskPlanStore:
                     depends_on=tuple(item.get("depends_on", ())),
                     attempts=int(item.get("attempts", 0)),
                     observations=list(item.get("observations", [])),
+                    verified=bool(item.get("verified", False)),
                 )
                 for item in data.get("steps", [])
             ]

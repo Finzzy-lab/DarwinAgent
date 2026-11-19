@@ -13,6 +13,7 @@ from .memory import LocalMemoryStore
 from .skills import SkillRegistry
 from .api_catalog import PublicApiCatalog
 from .tools import ToolRegistry
+from .paths import api_catalog_path
 from .browser import BrowserUseRunner
 
 
@@ -84,7 +85,7 @@ def run_doctor(settings: Settings) -> tuple[Diagnostic, ...]:
         browser_available = importlib.util.find_spec("browser_use") is not None
         checks.append(Diagnostic("browser-use", browser_available, "browser-use hazır" if browser_available else "browser-use eksik"))
 
-    catalog_path = settings.api_catalog_path or Path(__file__).resolve().parents[2] / "Github" / "public-apis" / "README.md"
+    catalog_path = api_catalog_path(settings)
     catalog = PublicApiCatalog(catalog_path)
     entries = catalog.load()
     checks.append(Diagnostic("public-apis", entries > 0, f"{entries} kayıt"))

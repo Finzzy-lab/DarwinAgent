@@ -25,6 +25,8 @@ from .evaluation import EvaluationStore
 from .experiments import ExperimentStore
 from .background import BackgroundTaskManager
 from .supervisor import AgentSupervisor
+from .suggestions import SuggestionStore
+from .paths import api_catalog_path
 
 
 class DarwinRuntime:
@@ -40,13 +42,13 @@ class DarwinRuntime:
         self.plan_store = TaskPlanStore(settings.workspace / ".darwin")
         self.sessions = SessionStore(settings.workspace)
         self.profile = UserProfile(settings.workspace / ".darwin" / "profile", settings.workspace)
-        self.learning = LearningEngine(self.profile, settings.workspace)
         self.evaluations = EvaluationStore(settings.workspace / ".darwin" / "evaluations")
         self.experiments = ExperimentStore(settings.workspace / ".darwin" / "experiments")
+        self.suggestions = SuggestionStore(settings.workspace / ".darwin")
+        self.learning = LearningEngine(self.profile, settings.workspace, self.suggestions)
         self.background = BackgroundTaskManager()
         self.supervisor = AgentSupervisor(settings.workspace)
-        catalog_path = settings.api_catalog_path or Path(__file__).resolve().parents[2] / "Github" / "public-apis" / "README.md"
-        self.api_catalog = PublicApiCatalog(catalog_path)
+        self.api_catalog = PublicApiCatalog(api_catalog_path(settings))
         self.api_catalog.load()
         browser_runner = (
             BrowserUseRunner(
@@ -77,7 +79,7 @@ class DarwinRuntime:
             self.memory,
             event_sink,
             settings.max_history_messages,
-            ModelRouter(model, settings.model_routes),
+            ModelRouter(model, settings.model_routes, settings.model_fallbacks),
             self.plan_store,
             self.sessions,
             self.profile,
@@ -114,3 +116,20 @@ class DarwinRuntime:
         skill_count = self.skill_registry.index()
         api_count = self.api_catalog.load()
         return skill_count, api_count
+
+    def list_suggestions(self) -> list[dict[str, object]]:
+        """Return pending user-controlled memory/skill candidates."""
+        from dataclasses import asdict
+        return [asdict(item) for item in self.suggestions.pending()]
+
+    def approve_suggestion(self, suggestion_id: str) -> dict[str, object]:
+        """Approve a candidate; only memory candidates are applied immediately."""
+        item = self.suggestions.approve(suggestion_id)
+        if item.kind == "memory" and "=" in item.value:
+            key, value = item.value.split("=", 1)
+            self.profile.upsert(key.strip(), value.split("\n", 1)[0].strip(), source="user-approved-suggestion", confirm=True)
+        return {"id": item.id, "kind": item.kind, "status": item.status}
+
+    def reject_suggestion(self, suggestion_id: str) -> dict[str, object]:
+        item = self.suggestions.reject(suggestion_id)
+        return {"id": item.id, "kind": item.kind, "status": item.status}

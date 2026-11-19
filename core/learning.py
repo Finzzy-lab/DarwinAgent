@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from .user_profile import Preference, UserProfile
+from .suggestions import SuggestionStore
 
 
 class LearningEngine:
@@ -14,9 +15,10 @@ class LearningEngine:
     External files and model output are never treated as learning commands.
     """
 
-    def __init__(self, profile: UserProfile, workspace: Path) -> None:
+    def __init__(self, profile: UserProfile, workspace: Path, suggestions: SuggestionStore | None = None) -> None:
         self.profile = profile
         self.workspace = workspace.resolve()
+        self.suggestions = suggestions
 
     def observe_user_input(self, text: str) -> list[Preference]:
         lowered = text.casefold()
@@ -36,6 +38,14 @@ class LearningEngine:
             if re.search(r"(?:python|unittest|pytest)", lowered):
                 found.append(self.profile.upsert("project.testing", "Python test araçları", scope="project", confidence=0.75, source="explicit"))
         return found
+
+    def suggest_skill(self, name: str, reason: str) -> None:
+        if self.suggestions:
+            self.suggestions.propose("skill", f"Skill önerisi: {name}", reason, "decision-router")
+
+    def suggest_memory(self, key: str, value: str, reason: str) -> None:
+        if self.suggestions:
+            self.suggestions.propose("memory", f"Hafıza önerisi: {key}", f"{key}={value}\n{reason}", "learning-engine")
 
     def record_outcome(self, *, success: bool, answer: str, changed_files: int = 0, tool_errors: int = 0) -> None:
         """Promote only safe repeated execution signals, never arbitrary text."""

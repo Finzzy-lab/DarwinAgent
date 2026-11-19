@@ -200,10 +200,10 @@ class PermissionPolicyTests(unittest.TestCase):
             registry.execute("write_file", {"path": "a.txt", "content": "a"}, session_id="s1")
             registry.execute("write_file", {"path": "b.txt", "content": "b"}, session_id="s1")
             registry.execute("write_file", {"path": "c.txt", "content": "c"}, session_id="s2")
-            self.assertEqual(len(prompts), 2)
+            self.assertEqual(len(prompts), 3)
             registry.clear_session_approvals("s1")
             registry.execute("write_file", {"path": "d.txt", "content": "d"}, session_id="s1")
-            self.assertEqual(len(prompts), 3)
+            self.assertEqual(len(prompts), 4)
 
     def test_authorization_ticket_is_required_when_enabled(self):
         with tempfile.TemporaryDirectory() as directory:

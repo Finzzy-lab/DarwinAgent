@@ -54,9 +54,11 @@ def bootstrap_environment() -> None:
         os.execve(str(target_python), [str(target_python), str(Path(__file__).resolve()), *sys.argv[1:]], environment)
 
 
-bootstrap_environment()
-
-from ui.cli import main  # noqa: E402  (after dependency bootstrap)
+def main() -> int:
+    """Stable console entry point used by both source and installed runs."""
+    bootstrap_environment()
+    from ui.cli import main as cli_main
+    return int(cli_main())
 
 
 if __name__ == "__main__":

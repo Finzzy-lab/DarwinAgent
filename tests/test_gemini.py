@@ -76,6 +76,21 @@ class GeminiCatalogTests(unittest.TestCase):
         self.assertEqual(emitted, ["ok"])
         self.assertEqual(result["candidates"][0]["content"]["parts"][0]["text"], "ok")
 
+    def test_streaming_preserves_thought_signature_on_function_call(self):
+        client = GeminiClient("test-key", retry_attempts=0)
+
+        class Response:
+            def __enter__(self): return self
+            def __exit__(self, *args): return None
+            def __iter__(self):
+                yield b'data: {"candidates":[{"content":{"parts":[{"functionCall":{"name":"list_files","args":{"path":"core"}},"thoughtSignature":"sig-123"}]}}]}\n'
+
+        with patch("urllib.request.urlopen", return_value=Response()):
+            result = client.generate_stream("gemini-3.5-flash-lite", [], [], on_text=lambda _: None)
+        part = result["candidates"][0]["content"]["parts"][0]
+        self.assertEqual(part["functionCall"]["name"], "list_files")
+        self.assertEqual(part["thoughtSignature"], "sig-123")
+
 
 if __name__ == "__main__":
     unittest.main()

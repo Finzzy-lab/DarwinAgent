@@ -12,6 +12,8 @@ from typing import Any, Callable
 from .gemini import GeminiError, ModelInfo
 from .config import validate_model_id
 from .retry import with_retry
+from .provider_errors import ProviderHTTPError
+from .rate_limiter import RateLimiter
 
 
 class OpenAICompatibleProvider:
@@ -19,11 +21,12 @@ class OpenAICompatibleProvider:
 
     supports_grounding = False
 
-    def __init__(self, base_url: str, api_key: str = "", timeout: int = 90, retry_attempts: int = 2) -> None:
+    def __init__(self, base_url: str, api_key: str = "", timeout: int = 90, retry_attempts: int = 2, rate_limiter: RateLimiter | None = None) -> None:
         self.base_url = base_url.rstrip("/")
         self.api_key = api_key
         self.timeout = timeout
         self.retry_attempts = retry_attempts
+        self.rate_limiter = rate_limiter or RateLimiter()
 
     def _request(self, path: str, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
         headers = {"Content-Type": "application/json"}
@@ -36,6 +39,7 @@ class OpenAICompatibleProvider:
             method=method,
         )
         def operation() -> dict[str, Any]:
+            self.rate_limiter.wait()
             response = urllib.request.urlopen(request, timeout=self.timeout)
             with response:
                 return json.loads(response.read().decode("utf-8"))
@@ -50,7 +54,9 @@ class OpenAICompatibleProvider:
                     exc.close()
             else:
                 detail = str(exc)
-            raise GeminiError(f"OpenAI uyumlu sağlayıcı hatası: {detail}") from exc
+            if isinstance(exc, urllib.error.HTTPError):
+                raise ProviderHTTPError("OpenAI uyumlu", exc.code, detail) from exc
+            raise GeminiError(f"OpenAI uyumlu sağlayıcı bağlantı hatası: {detail}") from exc
 
     def list_models(self) -> list[ModelInfo]:
         data = self._request("models")
@@ -190,6 +196,7 @@ class OpenAICompatibleProvider:
         text_parts: list[str] = []
         tool_calls: dict[int, dict[str, str]] = {}
         try:
+            self.rate_limiter.wait()
             with urllib.request.urlopen(request, timeout=self.timeout) as response:
                 for raw_line in response:
                     line = raw_line.decode("utf-8", errors="replace").strip()
@@ -218,7 +225,7 @@ class OpenAICompatibleProvider:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             exc.close()
-            raise GeminiError(f"OpenAI uyumlu streaming HTTP {exc.code}: {detail}") from exc
+            raise ProviderHTTPError("OpenAI uyumlu streaming", exc.code, detail) from exc
         except urllib.error.URLError as exc:
             raise GeminiError(f"OpenAI uyumlu streaming bağlantı hatası: {exc.reason}") from exc
         parts: list[dict[str, Any]] = []
@@ -229,7 +236,9 @@ class OpenAICompatibleProvider:
             try:
                 arguments = json.loads(data["arguments"] or "{}")
             except json.JSONDecodeError:
-                arguments = {}
+                # Preserve malformed JSON so the agent can return a structured
+                # tool error to the model instead of silently executing with {}.
+                arguments = data["arguments"]
             parts.append({"functionCall": {"name": data["name"], "args": arguments}})
         return {"candidates": [{"content": {"parts": parts}}]}
 

@@ -12,6 +12,8 @@ from typing import Any, Callable
 
 from .retry import with_retry
 from .config import validate_model_id
+from .provider_errors import ProviderHTTPError
+from .rate_limiter import RateLimiter
 
 
 BASE_URL = "https://generativelanguage.googleapis.com/v1beta"
@@ -42,10 +44,11 @@ class GeminiError(RuntimeError):
 class GeminiClient:
     supports_grounding = True
 
-    def __init__(self, api_key: str, timeout: int = 90, retry_attempts: int = 2) -> None:
+    def __init__(self, api_key: str, timeout: int = 90, retry_attempts: int = 2, rate_limiter: RateLimiter | None = None) -> None:
         self.api_key = api_key
         self.timeout = timeout
         self.retry_attempts = retry_attempts
+        self.rate_limiter = rate_limiter or RateLimiter()
 
     def _request(self, url: str, method: str = "GET", payload: dict[str, Any] | None = None, query_params: dict[str, str] | None = None) -> dict[str, Any]:
         query = urllib.parse.urlencode({"key": self.api_key, **(query_params or {})})
@@ -56,6 +59,7 @@ class GeminiClient:
             method=method,
         )
         def operation() -> dict[str, Any]:
+            self.rate_limiter.wait()
             response = urllib.request.urlopen(request, timeout=self.timeout)
             with response:
                 return json.loads(response.read().decode("utf-8"))
@@ -67,7 +71,7 @@ class GeminiClient:
                 detail = exc.read().decode("utf-8", errors="replace")
             finally:
                 exc.close()
-            raise GeminiError(f"Gemini API HTTP {exc.code}: {detail}") from exc
+            raise ProviderHTTPError("Gemini", exc.code, detail) from exc
         except urllib.error.URLError as exc:
             raise GeminiError(f"Gemini API bağlantı hatası: {exc.reason}") from exc
 
@@ -160,6 +164,7 @@ class GeminiClient:
             method="POST",
         )
         def operation() -> tuple[dict[str, Any], list[str]]:
+            self.rate_limiter.wait()
             parts: list[dict[str, Any]] = []
             candidate_meta: dict[str, Any] = {}
             emitted: list[str] = []
@@ -184,7 +189,10 @@ class GeminiClient:
                             else:
                                 existing["text"] += text
                         elif part.get("functionCall"):
-                            parts.append({"functionCall": part["functionCall"]})
+                            # Gemini 3 attaches the encrypted thoughtSignature
+                            # to the same Part. The complete model part must be
+                            # replayed verbatim on the next tool-result turn.
+                            parts.append(dict(part))
             return {"candidates": [{"content": {"parts": parts}, **candidate_meta}]}, emitted
 
         try:
@@ -196,7 +204,7 @@ class GeminiClient:
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             exc.close()
-            raise GeminiError(f"Gemini streaming HTTP {exc.code}: {detail}") from exc
+            raise ProviderHTTPError("Gemini streaming", exc.code, detail) from exc
         except urllib.error.URLError as exc:
             raise GeminiError(f"Gemini streaming bağlantı hatası: {exc.reason}") from exc
 

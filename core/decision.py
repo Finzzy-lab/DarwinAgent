@@ -31,6 +31,8 @@ class Decision:
     sandbox_required: bool = False
     memory_categories: tuple[str, ...] = ("conversations",)
     feedback_signals: tuple[dict, ...] = ()
+    recommendations: tuple[str, ...] = ()
+    risk_signals: tuple[str, ...] = ()
 
 
 class DecisionEngine:
@@ -178,6 +180,15 @@ class DecisionEngine:
                 if positive and not negative:
                     feedback_confidence_delta = min(0.1, positive * 0.03)
                     reasons.append("önceki olumlu strateji sinyali confidence değerine sınırlı katkı verdi")
+        recommendations = tuple(dict.fromkeys(tools))
+        risk_signals = tuple(
+            signal for signal, active in (
+                ("kalıcı dosya değişikliği", has_write),
+                ("terminal/process çalıştırma", has_terminal),
+                ("harici ağ veya tarayıcı", has_research or has_browser),
+                ("çok adımlı görev", multi_step),
+            ) if active
+        )
         return Decision(
             task_type=task_type,
             complexity=complexity,
@@ -194,4 +205,6 @@ class DecisionEngine:
             sandbox_required=has_terminal or has_browser,
             memory_categories=memory_categories,
             feedback_signals=feedback_signals,
+            recommendations=recommendations,
+            risk_signals=risk_signals,
         )

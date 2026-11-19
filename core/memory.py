@@ -111,6 +111,8 @@ class LocalMemoryStore:
             "sandbox_required": getattr(decision, "sandbox_required", False),
             "memory_categories": list(getattr(decision, "memory_categories", ("conversations",))),
             "feedback_signals": [item.get("outcome", "unknown") for item in getattr(decision, "feedback_signals", ())],
+            "recommendations": list(getattr(decision, "recommendations", ())),
+            "risk_signals": list(getattr(decision, "risk_signals", ())),
             **model_field,
             **route_field,
         }, layer="L2", importance=2, tags=("decision", decision.task_type))

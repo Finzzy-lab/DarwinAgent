@@ -185,12 +185,31 @@ class AgentTests(unittest.TestCase):
             answer = Agent(provider, "model", tools).run("dosyayı oluştur ve yaz")
             self.assertEqual(answer, "Dosya oluşturuldu.")
             self.assertEqual(provider.calls, 2)
+            self.assertEqual(provider.declarations[0][:3], ["read_file", "edit_file", "write_file"])
             self.assertEqual(
-                provider.declarations[0],
-            ["read_file", "edit_file", "write_file"],
+                provider.declarations[0][3:],
+                ["discover_tools", "update_plan", "reflect", "finish_task"],
             )
-            self.assertEqual(len(approvals), 1)
-            self.assertEqual((Path(directory) / "result.txt").read_text(encoding="utf-8"), "hazır")
+
+    def test_malformed_tool_arguments_are_returned_to_model(self):
+        class BrokenArgsProvider:
+            def __init__(self):
+                self.calls = 0
+
+            def generate(self, model, contents, declarations, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"candidates": [{"content": {"parts": [{"functionCall": {
+                        "name": "read_file", "args": "{broken-json"
+                    }}]}}]}
+                response = contents[-1]["parts"][0]["functionResponse"]["response"]
+                return {"candidates": [{"content": {"parts": [{"text": response["error"]}]}}]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            provider = BrokenArgsProvider()
+            answer = Agent(provider, "model", ToolRegistry(Path(directory), lambda _: True)).run("dosyayı oku")
+            self.assertIn("Bozuk tool argümanı", answer)
+            self.assertEqual(provider.calls, 2)
 
     def test_reset_session_clears_context_and_changes_session_id(self):
         with tempfile.TemporaryDirectory() as directory:

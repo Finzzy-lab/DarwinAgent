@@ -6,7 +6,7 @@ from io import StringIO
 from pathlib import Path
 from core.decision import DecisionEngine
 
-from ui.cli import analyze_only, choose_saved_or_new, show_decision, show_event, show_memory, show_skills, show_startup_dashboard, show_tools
+from ui.cli import analyze_only, choose_saved_or_new, result_lines, show_decision, show_event, show_memory, show_skills, show_startup_dashboard, show_tools
 from core.config import Settings
 from core.events import AgentEvent
 
@@ -17,6 +17,17 @@ class _Provider:
 
 
 class UiModelSelectionTests(unittest.TestCase):
+    def test_list_and_read_results_are_visible_instead_of_count_only(self):
+        output = "core/a.py\ncore/b.py\ncore/c.py\ncore/d.py"
+        self.assertEqual(result_lines("list_files", output), output.splitlines())
+        self.assertEqual(result_lines("read_file", output), output.splitlines())
+
+    def test_full_output_has_a_safe_display_bound(self):
+        output = "\n".join(f"line-{i}" for i in range(1002))
+        rendered = result_lines("read_file", output)
+        self.assertEqual(len(rendered), 1001)
+        self.assertIn("güvenli çıktı sınırı", rendered[-1])
+
     def test_rich_mode_does_not_print_streamed_delta_twice(self):
         import ui.cli as ui
         previous = ui.console

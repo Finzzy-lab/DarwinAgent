@@ -19,6 +19,7 @@ from .checkpoints import CheckpointStore
 from .code_index import CodeIndex
 from .worktrees import WorktreeManager
 from .git_workflow import GitWorkflow
+from .tool_codec import argument_fingerprint, normalize_arguments
 
 
 Approval = Callable[[str], bool]
@@ -161,13 +162,16 @@ class ToolRegistry:
         tool = self._tools.get(name)
         if tool is None:
             return {"error": f"Bilinmeyen araç: {name}"}
-        validation_error = self._validate_arguments(tool.parameters, arguments)
+        arguments, normalization_error = normalize_arguments(arguments)
+        if normalization_error:
+            return {"error": normalization_error}
+        validation_error = self._validate_arguments(tool.parameters, arguments or {})
         if validation_error:
             return {"error": validation_error}
         if tool.requires_approval:
             if self.permission_mode == "read-only":
                 return {"denied": True, "message": "Darwin salt-okuma modunda kalıcı veya dış etkili işlemleri reddetti."}
-            approval_key = (session_id, name) if session_id else None
+            approval_key = (session_id, argument_fingerprint(name, arguments or {})) if session_id else None
             approved = approval_key is not None and self._session_approvals.get(approval_key, False)
             if self.authorizer and session_id:
                 ticket = self._section_tickets.get(session_id, "")

@@ -6,14 +6,28 @@ ve CLI içindeki sürüm değeri birlikte güncellenmelidir.
 
 ## Sürümleme kuralları
 
-- `v0.6.x` geliştirme serisinde her anlamlı CLI/backend değişikliğinde `x`
-  artırılır: `v0.6.1`, `v0.6.2`, ...
+- `v0.7.x` geliştirme serisinde her küçük CLI/backend güncellemesinde `x`
+  artırılır: `v0.7.1`, `v0.7.2`, ...
+- Ana özellik veya uyumluluk geçişlerinde minor sürüm artırılır; bu güncelleme
+  `v0.7.0` ile yeni dayanıklılık ve ReAct temelini başlatır.
 - Ana tema sürümün hangi problem alanını çözdüğünü açıklar.
 - Git'te ayrı bir sürüm kaydı bulunmayan bir alt sürüm için değişiklik
   uydurulmaz; bu durum açıkça belirtilir.
 - Yeni sürüm tamamlandığında bu dosya aynı commit içinde güncellenir.
 
 ## Sürüm geçmişi
+
+### v0.7.0 — Dayanıklılık, doğrulanabilir ReAct ve görünür tool çıktıları
+
+- Provider rate limiting, 429 retry/backoff ve HTTP durumlarına göre açıklanmış hata çıktıları eklendi.
+- Model fallback basamaklaması ve bozuk tool argümanlarının modele hata olarak dönmesi geliştirildi.
+- `discover_tools`, `update_plan`, `reflect` ve doğrulamalı `finish_task` ReAct kontrol araçları eklendi.
+- Tool onayları normalize edilmiş argümanlara göre ayrıştırıldı.
+- Kullanıcı onaylı hafıza/skill öneri kutusu eklendi.
+- Gemini streaming function-call parçalarında `thoughtSignature` korunarak tool turu düzeltildi.
+- `list_files` ve `read_file` çıktıları CLI’da artık görünür.
+- HTTP hata kataloğu, giriş noktası ve workspace-relative path çözümlemesi eklendi.
+- `149` testlik doğrulama tabanı yeşil durumda.
 
 ### v0.1.x — İlk Darwin çekirdeği
 

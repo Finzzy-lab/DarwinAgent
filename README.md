@@ -1,4 +1,4 @@
-# Darwin-Agent v0.6.23
+# Darwin-Agent v0.7.0
 
 Kodlama odaklı, model sağlayıcısından bağımsız kişisel AI agent.
 
@@ -30,6 +30,15 @@ seçip sonucu agent loop'a geri verir.
 `git_status` ve `git_diff` araçları yerel depo durumunu ağ erişimi olmadan inceler.
 Gemini ve OpenAI-uyumlu yanıtlar desteklenen endpoint'te streaming olarak CLI'a aktarılır;
 terminal komutları timeout ve process-group iptaliyle sınırlandırılır.
+Provider çağrıları isteğe bağlı minimum aralıkla hızlandırılır/sınırlandırılır;
+429 kota hataları yeniden denenir, 400 geçersiz istekleri yeniden denenmez. Route
+modeli başarısız olduğunda `DARWIN_MODEL_FALLBACKS` basamakları ve varsayılan model
+sırayla denenir.
+Agent döngüsünde `discover_tools`, `update_plan`, `reflect` ve `finish_task` kontrol
+araçları bulunur; `finish_task` kanıt ve tamamlanmış plan adımı olmadan başarılı
+bitirişe izin vermez. Tool argümanları bozuksa hata modele gözlem olarak döndürülür.
+Onaylar araç adına değil, normalize edilmiş argümanlara göre oturum içinde önbelleğe
+alınır.
 Headless kullanım için `core.sdk.DarwinSDK`, araç entegrasyonu için transport-neutral
 `core.mcp.MCPBridge`, kalite karşılaştırması için `core.benchmark.BenchmarkRunner`
 bulunur. Paralel işler Git worktree izolasyonu kullanabilir.
@@ -40,6 +49,8 @@ PR oluşturma `gh` CLI üzerinden yapılır ve Darwin onayı olmadan uzak depoya
 işlem göndermez.
 Session kayıtları yerelde tutulur; `:sessions` ile listelenir ve `:resume <id>`
 ile sürdürülebilir.
+Kullanıcı onaylı hafıza ve skill adayları `.darwin/suggestions.json` altında bekler;
+runtime `list_suggestions`, `approve_suggestion` ve `reject_suggestion` ile yönetilir.
 Paralel veya uzun süren görevler için karar kapsamına alınan Git worktree
 araçları izole çalışma alanı oluşturabilir.
 
@@ -94,3 +105,7 @@ Kişiselleştirme ve kontrollü self-improvement tasarımı için
 ```bash
 python3 -m unittest discover -s tests -q
 ```
+
+İsteğe bağlı dayanıklılık ayarları: `DARWIN_MIN_REQUEST_INTERVAL` (saniye),
+`DARWIN_MODEL_FALLBACKS` (virgülle ayrılmış model kimlikleri) ve mevcut
+`DARWIN_RETRY_ATTEMPTS`.

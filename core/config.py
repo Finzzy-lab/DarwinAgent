@@ -86,6 +86,7 @@ class Settings:
     max_history_messages: int = 40
     request_timeout: int = 90
     retry_attempts: int = 2
+    min_request_interval: float = 0.0
     auth_secret: str = ""
     permission_mode: str = "ask"
     terminal_sandbox: bool = True
@@ -95,6 +96,7 @@ class Settings:
     browser_max_steps: int = 20
     model: str | None = None
     model_routes: dict[str, str] | None = None
+    model_fallbacks: tuple[str, ...] = ()
     skill_paths: tuple[Path, ...] = ()
     config_path: Path | None = None
 
@@ -147,6 +149,16 @@ class Settings:
                 # Ignore malformed persisted values and let the CLI ask again.
                 configured_model = ""
         model_routes: dict[str, str] = {}
+        model_fallbacks: tuple[str, ...] = ()
+        configured_fallbacks = os.getenv("DARWIN_MODEL_FALLBACKS", "")
+        if configured_fallbacks:
+            values: list[str] = []
+            for value in configured_fallbacks.split(","):
+                try:
+                    values.append(validate_model_id(value.strip()))
+                except ValueError:
+                    continue
+            model_fallbacks = tuple(dict.fromkeys(values))
         route_names = {
             "kodlama": "CODING",
             "dosya_analizi": "FILE_ANALYSIS",
@@ -171,6 +183,7 @@ class Settings:
             max_history_messages=bounded_int("DARWIN_MAX_HISTORY_MESSAGES", 40, 4, 1000),
             request_timeout=bounded_int("DARWIN_REQUEST_TIMEOUT", 90, 1, 600),
             retry_attempts=bounded_int("DARWIN_RETRY_ATTEMPTS", 2, 0, 10),
+            min_request_interval=max(0.0, min(float(os.getenv("DARWIN_MIN_REQUEST_INTERVAL", "0")), 60.0)),
             auth_secret=os.getenv("DARWIN_AUTH_SECRET", "").strip(),
             permission_mode=(os.getenv("DARWIN_PERMISSION_MODE", "ask").strip().lower() if os.getenv("DARWIN_PERMISSION_MODE", "ask").strip().lower() in {"ask", "read-only"} else "ask"),
             terminal_sandbox=os.getenv("DARWIN_TERMINAL_SANDBOX", "1").lower() in {"1", "true", "yes", "on"},
@@ -182,6 +195,7 @@ class Settings:
             browser_max_steps=bounded_int("DARWIN_BROWSER_MAX_STEPS", 20, 1, 100),
             model=configured_model or None,
             model_routes=model_routes,
+            model_fallbacks=model_fallbacks,
             skill_paths=skill_paths,
             config_path=config_path,
         )
