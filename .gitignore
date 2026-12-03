@@ -1,3 +1,20 @@
+# --- Darwin kaynak dışı / yerel çalışma alanları ---
+.darwin/
+archive/
+TerminalPixelart.png
+TerminalPixelArt.png
+scripts/github_push.sh
+
+# --- Gizli yapılandırma ve yerel sırlar ---
+.env
+.env.*
+!.env.example
+*.local
+config.json
+credentials*.json
+secrets*.json
+
+# --- Python ---
 __pycache__/
 *.py[cod]
 *$py.class
@@ -5,20 +22,33 @@ __pycache__/
 venv/
 ENV/
 env/
-.env
-.darwin/
 *.egg-info/
-config.json
+.python-version
+
+# --- Build, test ve coverage çıktıları ---
+build/
+dist/
+*.whl
+.coverage
+.coverage.*
+htmlcov/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# --- Runtime / log / geçici dosyalar ---
 *.log
+*.tmp
+*.temp
+*.pid
+*.sqlite
+*.sqlite3
+*.db
+
+# --- İşletim sistemi ve editör dosyaları ---
 .DS_Store
-
-# Mimari rapor dosyaları ve dokümanlar
-*-architecture.md
-*-design.md
-DARWIN_DESIGN.md
-
-# Spesifik mimari raporlar
-aider-architecture.md
-claude-architecture.md
-codex-architecture.md
-hermes-architecture.md
+Thumbs.db
+.idea/
+.vscode/settings.json
+*.swp
+*.swo

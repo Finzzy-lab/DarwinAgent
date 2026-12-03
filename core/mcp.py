@@ -25,7 +25,7 @@ class MCPBridge:
         method = str(request.get("method", ""))
         try:
             if method == "initialize":
-                result = {"protocolVersion": "2024-11-05", "serverInfo": {"name": "darwin", "version": "0.8.2"}, "capabilities": {"tools": {}}}
+                result = {"protocolVersion": "2024-11-05", "serverInfo": {"name": "darwin", "version": "0.8.4"}, "capabilities": {"tools": {}}}
             elif method in {"notifications/initialized", "shutdown"}:
                 result = {}
             elif method == "tools/list":

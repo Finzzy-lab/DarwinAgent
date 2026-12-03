@@ -2,7 +2,7 @@
 
 ## Sürüm
 
-Mevcut sürüm: **0.8.2**.
+Mevcut sürüm: **0.8.4**.
 sürümü artırılacak. Darwin’ın kullanıcı arayüzü CLI’dır; ayrı GUI
 geliştirilmeyecek.
 

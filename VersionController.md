@@ -17,6 +17,16 @@ ve CLI içindeki sürüm değeri birlikte güncellenmelidir.
 
 ## Sürüm geçmişi
 
+### v0.8.4 — add shell GitHub push helper
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.8.3 — archive legacy files and strengthen project README
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
 ### v0.8.2 — Release metadata update
 
 - Sürüm metadata'sı release scripti ile senkronlandı.

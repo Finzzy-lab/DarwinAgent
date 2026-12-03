@@ -1,4 +1,4 @@
-# Darwin-Agent v0.8.2
+# Darwin-Agent v0.8.4
 Kodlama odaklı, model sağlayıcısından bağımsız kişisel AI agent.
 
 Geliştirme fazları ve doğrulama kapıları için [Darwin geliştirme rotasına](DARWIN_ROADMAP.md) bakın.
@@ -6,6 +6,61 @@ Geliştirme fazları ve doğrulama kapıları için [Darwin geliştirme rotasın
 Darwin; agent loop, dosya/terminal araçları, dinamik LLM model seçimi, yerel
 katmanlı hafıza, skill routing ve güvenlik izinleriyle çalışır. İlk arayüz CLI,
 çekirdek ise [core/runtime.py](core/runtime.py) içindeki `DarwinRuntime` facade’ıdır.
+
+## Mimari özeti
+
+```text
+Kullanıcı / CLI / SDK / MCP / Web
+              |
+        DarwinRuntime
+              |
+  DecisionEngine + SkillRegistry
+              |
+       Agent yürütme döngüsü
+              |
+  ToolRegistry + Provider (Gemini/OpenAI)
+       |                 |
+  izin/path/sandbox   function-call/stream
+              |
+       plan + event + memory
+```
+
+Darwin’da model yalnızca öneri üretir. Araç yetkisini `DecisionEngine` ve
+`ToolRegistry` sınırlar; kullanıcı onayı, path güvenliği, salt-okuma modu ve
+terminal sandbox’ı executor katmanında uygulanır. Skill içerikleri ve araç
+çıktıları güvenilmeyen bağlamdır; sistem kurallarını veya izinleri değiştiremez.
+
+## Gemini ile gerçek aksiyon akışı
+
+1. `GEMINI_API_KEY` yerel `.env` dosyasından okunur; anahtar Git’e alınmaz.
+2. Darwin isteği analiz eder ve yalnızca uygun araç declarations listesini
+   Gemini’ye gönderir.
+3. Gemini function-call üretirse Agent bunu `ToolRegistry` üzerinden çalıştırır.
+4. Dosya yazma, terminal, browser ve Git işlemleri bağımsız güvenlik/approval
+   kontrollerinden geçer.
+5. Araç sonucu tekrar modele gözlem olarak gönderilir; model sonucu görmeden
+   tamamlandı diyemez.
+6. Son model yanıtında plan adımları ve araç sonuçları doğrulanır; hata varsa
+   plan başarısız kalır.
+
+Gerçek dosya veya terminal aksiyonu için istek açıkça aksiyon içermelidir;
+yalnızca “kodu açıkla” gibi istekler salt yanıt olarak kalır.
+
+## Araç ve skill katmanları
+
+| Katman | Sorumluluk |
+| --- | --- |
+| `DecisionEngine` | İstek türünü, riskini ve başlangıç araç kapsamını seçer |
+| `SkillRegistry` | Yerel skill metadata’sını index’ler ve ilgili referansları seçer |
+| `Agent` | Gemini/OpenAI yanıtlarını bounded ReAct döngüsünde işler |
+| `ToolRegistry` | Path, approval, read-only, sandbox ve gerçek araç yürütmesini uygular |
+| `TaskPlanStore` | Plan adımlarını ve doğrulanmış araç sonuçlarını yerelde tutar |
+| `EventBus` | CLI/Web/SDK için karar, tool-call, sonuç ve hata olaylarını yayınlar |
+
+Yeni bir araç eklerken declaration, executor, izin/risk sınıfı, hata davranışı
+ve regresyon testi birlikte eklenmelidir. Yeni bir skill eklerken ise skill
+metadatası, kaynak güven sınırı, routing testi ve prompt-injection testi birlikte
+değerlendirilmelidir.
 
 Memory davranışı `DARWIN_MEMORY_MODE` ile seçilebilir: `full` okur ve yazar,
 `reference-only` yalnızca mevcut memory’leri okur, `temporary` memory ve session
@@ -121,11 +176,10 @@ Karar mekanizmasını API çağrısı yapmadan incelemek için:
 python3 main.py --analyze "testleri çalıştır ve dosyayı düzelt"
 ```
 
-Detaylı kullanım ve güvenlik sınırları için [README_v0.1.md](README_v0.1.md),
-proje bağlamı için [DARWIN_CONTEXT.md](DARWIN_CONTEXT.md),
-depo entegrasyonları için
-[Architecture/REPOSITORY_INTEGRATION.md](Architecture/REPOSITORY_INTEGRATION.md)
-dosyalarına bakın.
+Detaylı kullanım ve güvenlik sınırları için proje bağlamı
+[DARWIN_CONTEXT.md](DARWIN_CONTEXT.md) dosyasına bakın.
+Depo entegrasyonları ve eski mimari araştırmaları artık Git dışında tutulan
+`archive/` klasöründedir.
 Kişiselleştirme ve kontrollü self-improvement tasarımı için
 [DARWIN_ADAPTIVE_ARCHITECTURE.md](DARWIN_ADAPTIVE_ARCHITECTURE.md) dosyasına bakın.
 
@@ -175,6 +229,14 @@ push kullanılır. Script repository oluşturmaz ve çalışma ağacı kirliyse 
 ```bash
 python3 scripts/github_push.py --dry-run
 python3 scripts/github_push.py --confirm
+```
+
+Shell üzerinden aynı akış için yerel yardımcı script de kullanılabilir. Script
+`.gitignore`'da tutulur; çalışma alanında kalır, depoya eklenmez:
+
+```bash
+./scripts/github_push.sh
+./scripts/github_push.sh --confirm
 ```
 
 İsteğe bağlı dayanıklılık ayarları: `DARWIN_MIN_REQUEST_INTERVAL` (saniye),
