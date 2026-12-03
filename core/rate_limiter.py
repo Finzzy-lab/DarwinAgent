@@ -5,6 +5,8 @@ from __future__ import annotations
 import threading
 import time
 
+from .retry import RetryCancelled
+
 
 class RateLimiter:
     """Enforce a minimum interval between requests across provider threads."""
@@ -16,7 +18,7 @@ class RateLimiter:
         self._lock = threading.Lock()
         self._last_request: float | None = None
 
-    def wait(self) -> None:
+    def wait(self, cancel_event: threading.Event | None = None) -> None:
         if self.min_interval <= 0:
             return
         with self._lock:
@@ -24,5 +26,9 @@ class RateLimiter:
             if self._last_request is not None:
                 delay = self.min_interval - (now - self._last_request)
                 if delay > 0:
-                    self._sleep(delay)
+                    if cancel_event is not None:
+                        if cancel_event.wait(delay):
+                            raise RetryCancelled()
+                    else:
+                        self._sleep(delay)
             self._last_request = self._clock()

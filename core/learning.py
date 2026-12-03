@@ -10,9 +10,11 @@ from .suggestions import SuggestionStore
 
 
 class LearningEngine:
-    """Extract only explicit or repeated low-risk preferences.
+    """Automatically persist concrete user facts stated in conversation.
 
-    External files and model output are never treated as learning commands.
+    This is intentionally local and deterministic: only facts explicitly
+    stated by the user are extracted. No approval step is required, and model
+    output or external files are never treated as user facts.
     """
 
     def __init__(self, profile: UserProfile, workspace: Path, suggestions: SuggestionStore | None = None) -> None:
@@ -23,6 +25,23 @@ class LearningEngine:
     def observe_user_input(self, text: str) -> list[Preference]:
         lowered = text.casefold()
         found: list[Preference] = []
+        automatic_facts = (
+            (r"(?:benim adım|adım|ismim)\s+([^,.!?;\n]{2,60})", "identity.name", "user"),
+            (r"([^,.!?;\n]{2,50})\s+(?:olarak çalışıyorum|olarak çalışmaktayım)", "identity.occupation", "user"),
+            (r"([^,.!?;\n]{2,50})[’']?(?:da|de|ta|te)\s+yaşıyorum", "identity.location", "user"),
+            (r"(?:en sevdiğim|favori)\s+(?:film|dizi|oyun|kitap|müzik|yemek)?\s*[:=]?\s*([^,.!?;\n]{2,80})", "interests.favorite", "user"),
+            (r"([^,.!?;\n]{2,80})\s+seviyorum", "interests.likes", "user"),
+        )
+        for pattern, key, scope in automatic_facts:
+            match = re.search(pattern, text, flags=re.IGNORECASE)
+            if not match:
+                continue
+            value = re.sub(r"\s+", " ", match.group(1)).strip(" \t\"'’")
+            if value and len(value) >= 2:
+                found.append(self.profile.upsert(
+                    key, value, scope=scope, confidence=1.0,
+                    source="automatic-memory", confirm=True,
+                ))
         explicit_patterns = (
             (r"(?:bundan sonra|her zaman).*(?:kısa|özet|kısa cevap)", "communication.answer_style", "kısa ve doğrudan cevap"),
             (r"(?:bundan sonra|her zaman).*(?:detaylı|ayrıntılı)", "communication.answer_style", "detaylı açıklama"),

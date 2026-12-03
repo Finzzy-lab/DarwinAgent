@@ -27,12 +27,11 @@ class BackgroundTaskManager:
         self._lock = Lock()
         self._tasks: dict[str, BackgroundTask] = {}
         self._futures: dict[str, Future[Any]] = {}
+        self._closed = False
 
     def submit(self, operation: Callable[[], Any]) -> str:
         task_id = str(uuid4())
         task = BackgroundTask(task_id, "queued", datetime.now(timezone.utc).isoformat())
-        with self._lock:
-            self._tasks[task_id] = task
 
         def run() -> Any:
             with self._lock:
@@ -49,7 +48,15 @@ class BackgroundTaskManager:
                     self._tasks[task_id].error = str(exc)
                 raise
 
-        self._futures[task_id] = self.executor.submit(run)
+        with self._lock:
+            if self._closed:
+                raise RuntimeError("BackgroundTaskManager kapalı; yeni görev gönderilemez.")
+            self._tasks[task_id] = task
+            try:
+                self._futures[task_id] = self.executor.submit(run)
+            except Exception:
+                self._tasks.pop(task_id, None)
+                raise
         return task_id
 
     def get(self, task_id: str) -> BackgroundTask:
@@ -60,14 +67,18 @@ class BackgroundTaskManager:
             return BackgroundTask(task.id, task.status, task.created_at, task.result, task.error)
 
     def cancel(self, task_id: str) -> bool:
-        future = self._futures.get(task_id)
-        if not future:
-            raise KeyError(f"Background görev bulunamadı: {task_id}")
-        cancelled = future.cancel()
-        if cancelled:
-            with self._lock:
+        with self._lock:
+            future = self._futures.get(task_id)
+            if not future:
+                raise KeyError(f"Background görev bulunamadı: {task_id}")
+            cancelled = future.cancel()
+            if cancelled:
                 self._tasks[task_id].status = "cancelled"
         return cancelled
 
     def shutdown(self, wait: bool = True) -> None:
+        with self._lock:
+            if self._closed:
+                return
+            self._closed = True
         self.executor.shutdown(wait=wait, cancel_futures=True)

@@ -149,7 +149,17 @@ class ToolRegistry:
         return [{"name": t.name, "description": t.description, "parameters": t.parameters} for t in selected]
 
     def _path(self, relative_path: str) -> Path:
-        candidate = (self.workspace / relative_path).resolve()
+        raw = self.workspace / relative_path
+        try:
+            relative = raw.relative_to(self.workspace)
+        except ValueError as exc:
+            raise ValueError("Dosya yolu aktif proje klasörünün dışına çıkamaz.") from exc
+        current = self.workspace
+        for part in relative.parts:
+            current /= part
+            if current.is_symlink():
+                raise ValueError("Symlink üzerinden dosya erişimi güvenlik amacıyla engellendi.")
+        candidate = raw.resolve()
         try:
             candidate.relative_to(self.workspace)
         except ValueError as exc:
@@ -567,9 +577,17 @@ class ToolRegistry:
         allowed, reason = self.policy.check_terminal(command)
         if not allowed:
             raise PermissionError(reason)
+        # Do not pass the host environment through a deny-list: credential
+        # names vary widely (AWS, cloud CLIs, custom provider variables). Keep
+        # only execution metadata and provide an isolated home/temp location.
         environment = {
-            key: value for key, value in os.environ.items()
-            if not any(secret_word in key.lower() for secret_word in ("api_key", "api-key", "secret", "token", "password"))
+            "PATH": os.environ.get("PATH", ""),
+            "LANG": os.environ.get("LANG", "C.UTF-8"),
+            "LC_ALL": os.environ.get("LC_ALL", ""),
+            "LC_CTYPE": os.environ.get("LC_CTYPE", ""),
+            "TERM": os.environ.get("TERM", "dumb"),
+            "HOME": "/tmp",
+            "TMPDIR": "/tmp",
         }
         timeout = max(1, min(int(timeout), 600))
         if self.terminal_sandbox:

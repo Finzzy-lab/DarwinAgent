@@ -1,4 +1,5 @@
 import unittest
+import threading
 from unittest.mock import patch
 
 from core.openai_compatible import OpenAICompatibleProvider
@@ -13,6 +14,42 @@ class FakeProvider(OpenAICompatibleProvider):
 
 
 class OpenAICompatibleProviderTests(unittest.TestCase):
+    def test_cancel_closes_a_blocking_stream(self):
+        provider = OpenAICompatibleProvider("http://localhost:11434/v1")
+
+        class Response:
+            def __init__(self):
+                self.started = threading.Event()
+                self.release = threading.Event()
+
+            def __enter__(self): return self
+            def __exit__(self, *args): return None
+            def close(self): self.release.set()
+            def __iter__(self):
+                self.started.set()
+                self.release.wait(timeout=2)
+                return
+                yield  # pragma: no cover
+
+        response = Response()
+        errors = []
+
+        def run():
+            try:
+                provider.generate_stream("local-chat", [], [])
+            except Exception as exc:  # pragma: no cover - should not be needed
+                errors.append(exc)
+
+        with patch("urllib.request.urlopen", return_value=response):
+            worker = threading.Thread(target=run)
+            worker.start()
+            self.assertTrue(response.started.wait(timeout=2))
+            provider.cancel()
+            worker.join(timeout=1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(errors, [])
+        self.assertIsNone(provider._active_response)
+
     def test_lists_and_generates_with_common_shape(self):
         provider = FakeProvider("http://localhost:11434/v1")
         self.assertEqual(provider.list_models()[0].model_id, "local-model")

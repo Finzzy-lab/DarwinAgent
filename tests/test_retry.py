@@ -1,8 +1,9 @@
 import unittest
+import threading
 from urllib.error import HTTPError
 from io import BytesIO
 
-from core.retry import retry_delay, with_retry
+from core.retry import RetryCancelled, retry_delay, with_retry
 
 
 class RetryTests(unittest.TestCase):
@@ -57,6 +58,12 @@ class RetryTests(unittest.TestCase):
 
         self.assertEqual(with_retry(operation, attempts=1, sleep=delays.append), "ok")
         self.assertEqual(delays, [4.0])
+
+    def test_retry_wait_can_be_cancelled(self):
+        event = threading.Event()
+        event.set()
+        with self.assertRaises(RetryCancelled):
+            with_retry(lambda: "never", attempts=1, cancel_event=event)
 
 
 if __name__ == "__main__":

@@ -8,6 +8,7 @@ import sys
 
 from core.mcp import MCPBridge
 from core.tools import ToolRegistry
+from core.memory import LocalMemoryStore
 
 
 def main() -> int:
@@ -20,7 +21,8 @@ def main() -> int:
     # MCP stdio has no interactive approval UI. Side-effect tools therefore
     # remain denied; a future host can provide a signed section ticket.
     tools = ToolRegistry(workspace, lambda _summary: False, terminal_sandbox=True, permission_mode="read-only")
-    MCPBridge(tools).serve_stdio(sys.stdin, sys.stdout)
+    memory = LocalMemoryStore(workspace / ".darwin" / "memory")
+    MCPBridge(tools, memory=memory).serve_stdio(sys.stdin, sys.stdout)
     return 0
 
 

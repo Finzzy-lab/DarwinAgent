@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "darwin-agent"
-version = "0.7.0"
+version = "0.8.2"
 description = "Darwin coding-focused personal agent"
 requires-python = ">=3.11"
 dependencies = ["rich>=13.7", "prompt_toolkit>=3.0.43"]
@@ -12,6 +12,8 @@ dependencies = ["rich>=13.7", "prompt_toolkit>=3.0.43"]
 [project.optional-dependencies]
 browser = ["browser-use>=0.11.0"]
 web = ["fastapi>=0.115", "uvicorn>=0.30"]
+memory = ["sentence-transformers>=3.0"]
+memory-crypto = ["cryptography>=42.0", "pysqlcipher3>=1.2.0"]
 
 [project.scripts]
 darwin = "ui.cli:main"

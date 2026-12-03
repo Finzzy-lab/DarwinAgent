@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from dataclasses import replace
 import json
+import re
 import threading
 from urllib.parse import urlparse
 from typing import Any
@@ -23,7 +24,10 @@ from .evaluation import EvaluationStore
 from .experiments import ExperimentStore
 from .tool_codec import normalize_arguments
 from .provider_errors import ProviderHTTPError
-from .react import CONTROL_DECLARATIONS, validate_finish
+from .react import CONTROL_DECLARATIONS
+from .memory_curator import CuratorInput, MemoryCurator
+from .background import BackgroundTaskManager
+from .retry import RetryCancelled
 
 
 SYSTEM_PROMPT = """Sen Darwin adlı, kodlama odaklı bir kişisel asistansın.
@@ -38,7 +42,7 @@ model bunları genişletemez. Cevaplarını Türkçe ver."""
 
 
 class Agent:
-    def __init__(self, client: Provider, model: str, tools: ToolRegistry, max_steps: int = 8, enable_grounding: bool = False, decision_engine: DecisionEngine | None = None, memory: LocalMemoryStore | None = None, event_sink: EventSink | None = None, max_history_messages: int = 40, model_router: ModelRouter | None = None, plan_store: TaskPlanStore | None = None, session_store: SessionStore | None = None, profile: UserProfile | None = None, learning: LearningEngine | None = None, evaluations: EvaluationStore | None = None, experiments: ExperimentStore | None = None) -> None:
+    def __init__(self, client: Provider, model: str, tools: ToolRegistry, max_steps: int = 8, enable_grounding: bool = False, decision_engine: DecisionEngine | None = None, memory: LocalMemoryStore | None = None, event_sink: EventSink | None = None, max_history_messages: int = 40, model_router: ModelRouter | None = None, plan_store: TaskPlanStore | None = None, session_store: SessionStore | None = None, profile: UserProfile | None = None, learning: LearningEngine | None = None, evaluations: EvaluationStore | None = None, experiments: ExperimentStore | None = None, curator: MemoryCurator | None = None, background: BackgroundTaskManager | None = None, memory_mode: str = "full", enable_memory_curator: bool = False) -> None:
         self.client = client
         self.model = model
         self.model_router = model_router or ModelRouter(model)
@@ -63,19 +67,30 @@ class Agent:
         self.learning = learning
         self.evaluations = evaluations
         self.experiments = experiments
+        self.curator = curator
+        self.background = background
+        self.memory_mode = memory_mode if memory_mode in {"full", "reference-only", "temporary", "disabled"} else "full"
+        self.enable_memory_curator = bool(enable_memory_curator)
         self._turn_tool_calls = 0
         self._turn_errors = 0
         self._cancel_event = threading.Event()
-        self._finish_requested: str | None = None
+        self._run_lock = threading.Lock()
+        self._state_lock = threading.Lock()
+        self._active_turn = False
 
     def request_cancel(self) -> None:
         """Ask the current turn to stop at its next cooperative checkpoint."""
-        self._cancel_event.set()
+        with self._state_lock:
+            if self._active_turn:
+                self._cancel_event.set()
+                cancel_provider = getattr(self.client, "cancel", None)
+                if callable(cancel_provider):
+                    cancel_provider()
 
     def _finish_cancelled(self, user_input: str, decision: Decision, step: int) -> str:
         answer = "Darwin görevi kullanıcı tarafından durduruldu."
         self._compact_history()
-        self._save_turn(user_input, answer, decision)
+        self._save_turn(user_input, answer, decision, outcome="cancelled")
         self._save_session()
         self._finish_plan(False)
         self._finish_learning(user_input, False, step)
@@ -83,9 +98,28 @@ class Agent:
         return answer
 
     def run(self, user_input: str) -> str:
-        self._cancel_event.clear()
-        self._finish_requested = None
-        if self.learning:
+        """Run one turn while protecting the shared conversation state.
+
+        An Agent owns mutable history, plan, routing, and cancellation state;
+        overlapping turns would corrupt all of them.  Callers should create
+        separate Agent instances for parallel conversations.
+        """
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("Bu Agent üzerinde zaten aktif bir görev var.")
+        try:
+            with self._state_lock:
+                self._cancel_event.clear()
+                self._active_turn = True
+            return self._run(user_input)
+        finally:
+            with self._state_lock:
+                self._active_turn = False
+                self._cancel_event.clear()
+            self._run_lock.release()
+
+    def _run(self, user_input: str) -> str:
+        self._apply_memory_forget_directive(user_input)
+        if self.learning and self.memory_mode == "full":
             self.learning.observe_user_input(user_input)
         self._compact_history()
         decision = self.decision_engine.analyze(user_input)
@@ -137,6 +171,8 @@ class Agent:
             try:
                 response = self._generate(active_model, decision)
             except Exception as exc:
+                if self._cancel_event.is_set() or isinstance(exc, RetryCancelled):
+                    return self._finish_cancelled(user_input, decision, step)
                 can_fallback = not isinstance(exc, ProviderHTTPError) or exc.transient
                 fallback_error = exc
                 response = None
@@ -152,6 +188,8 @@ class Agent:
                             response = self._generate(active_model, decision)
                             break
                         except Exception as fallback_exc:
+                            if self._cancel_event.is_set() or isinstance(fallback_exc, RetryCancelled):
+                                return self._finish_cancelled(user_input, decision, step)
                             fallback_error = fallback_exc
                 if response is None:
                     self._record_provider_error(user_input, decision, step, fallback_error)
@@ -175,7 +213,7 @@ class Agent:
                         f"- [{title}]({url})" for title, url in sources
                     )
                 self._compact_history()
-                self._save_turn(user_input, answer, decision)
+                self._save_turn(user_input, answer, decision, outcome="completed")
                 self._save_session()
                 self._finish_plan(True)
                 self._finish_learning(user_input, True, step)
@@ -218,19 +256,10 @@ class Agent:
                 self._mark_plan_tool(name, "failed" if failed else "completed", str(result) if failed else "")
                 response_parts.append({"functionResponse": {"name": name, "response": result}})
             self.contents.append({"role": "user", "parts": response_parts})
-            if self._finish_requested is not None:
-                answer = self._finish_requested
-                self._compact_history()
-                self._save_turn(user_input, answer, decision)
-                self._save_session()
-                self._finish_plan(True)
-                self._finish_learning(user_input, True, step)
-                self._emit("completed", {"answer": answer, "verified": True})
-                return answer
             if halted_for_repetition:
                 answer = "Darwin aynı araç çağrısının tekrarlandığını tespit etti ve agent döngüsünü durdurdu."
                 self._compact_history()
-                self._save_turn(user_input, answer, decision)
+                self._save_turn(user_input, answer, decision, outcome="failed")
                 self._save_session()
                 self._finish_plan(False)
                 self._finish_learning(user_input, False, step)
@@ -238,14 +267,37 @@ class Agent:
                 return answer
         answer = "Darwin güvenlik amacıyla maksimum agent adımına ulaştı. Son araç sonuçlarını inceleyip yeni bir istek gönderebilirsin."
         self._compact_history()
-        self._save_turn(user_input, answer, decision)
+        self._save_turn(user_input, answer, decision, outcome="failed")
         self._save_session()
         self._finish_plan(False)
         self._finish_learning(user_input, False, self.max_steps)
         self._emit("completed", {"answer": answer})
         return answer
 
+    @staticmethod
+    def _memory_forget_query(text: str, previous_user_text: str = "") -> str | None:
+        value = str(text).strip()
+        if re.match(r"(?is)^(?:bunu|şunu|bu bilgiyi|this)\s+(?:unut|hatırlama|bir daha kullanma|forget|don't remember)\s*[.!?]*$", value):
+            return previous_user_text.strip() or None
+        match = re.match(r"(?is)^(?:unut|forget|don't remember)\s*(?::|,|-)?\s+(.+?)\s*[.!?]*$", value)
+        return match.group(1).strip() if match else None
+
+    def _apply_memory_forget_directive(self, user_input: str) -> None:
+        if not self.memory or self.memory_mode in {"temporary", "disabled"}:
+            return
+        previous_user = ""
+        for item in reversed(self.contents):
+            if item.get("role") == "user":
+                previous_user = str((item.get("parts") or [{}])[0].get("text", ""))
+                break
+        query = self._memory_forget_query(user_input, previous_user)
+        if query:
+            self.memory.suppress_matches(query, scope=self.session_id, limit=3)
+
     def _generate(self, model: str, decision: Decision) -> dict[str, Any]:
+        set_cancel_event = getattr(self.client, "set_cancel_event", None)
+        if callable(set_cancel_event):
+            set_cancel_event(self._cancel_event)
         arguments = {
             "model": model,
             "contents": self.contents,
@@ -275,13 +327,23 @@ class Agent:
             steps = args.get("steps")
             if not isinstance(steps, list) or not steps or len(steps) > 20:
                 return {"error": "update_plan steps 1-20 öğeli bir liste olmalıdır."}
+            status_aliases = {
+                "todo": "pending",
+                "not_started": "pending",
+                "in_progress": "running",
+                "in-progress": "running",
+                "active": "running",
+                "done": "completed",
+                "complete": "completed",
+            }
             verified_tools = {step.tool for step in self.current_plan.steps if step.verified and step.tool}
             self.current_plan.steps.clear()
             for index, item in enumerate(steps, 1):
                 if not isinstance(item, dict) or not str(item.get("title", "")).strip():
                     return {"error": "Plan adımları title içeren object olmalıdır."}
                 tool = str(item.get("tool", "")) or None
-                status = str(item.get("status", "pending"))
+                raw_status = str(item.get("status", "pending")).strip().casefold()
+                status = status_aliases.get(raw_status, raw_status)
                 if status not in {"pending", "running", "completed", "failed", "completed_with_errors"}:
                     return {"error": f"Geçersiz plan durumu: {status}"}
                 if tool and status == "completed" and tool not in verified_tools:
@@ -296,22 +358,11 @@ class Agent:
             self.current_plan.add_observation(str(args["observation"]), step_id=str(args.get("step_id", "")) or None)
             self._save_plan()
             return {"ok": True, "observation": str(args["observation"])[:500]}
-        if name == "finish_task":
-            pending = sum(step.status in {"pending", "running"} or (step.tool is not None and not step.verified) for step in self.current_plan.steps)
-            error = validate_finish(args.get("summary"), args.get("success"), args.get("evidence"), pending)
-            if error:
-                return {"error": error}
-            if not args["success"]:
-                return {"error": "Başarısız bitiriş için model normal yanıtla durumu açıklamalıdır; doğrulanmış finish_task success=true gereklidir."}
-            self._finish_requested = f"{args['summary']}\n\nKanıt:\n" + "\n".join(f"- {item}" for item in args["evidence"])
-            self.current_plan.finish(True)
-            self._save_plan()
-            return {"ok": True, "verified": True}
         return {"error": f"Bilinmeyen kontrol aracı: {name}"}
 
     def _record_provider_error(self, user_input: str, decision: Decision, step: int, exc: Exception) -> None:
         self._emit("error", {"step": step, "error": str(exc)})
-        self._save_turn(user_input, f"Sağlayıcı hatası: {exc}", decision)
+        self._save_turn(user_input, f"Sağlayıcı hatası: {exc}", decision, outcome="failed")
         self._finish_plan(False)
 
     @staticmethod
@@ -337,32 +388,42 @@ class Agent:
 
     def reset_session(self) -> None:
         """Start a fresh section while keeping persistent local memory."""
-        self.session_id = str(uuid4())
-        self.contents.clear()
-        self.last_decision = None
-        self.current_plan = None
-        self._active_model = self.model
-        self.tools.start_session(self.session_id)
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("Aktif görev sürerken oturum sıfırlanamaz.")
+        try:
+            self.session_id = str(uuid4())
+            self.contents.clear()
+            self.last_decision = None
+            self.current_plan = None
+            self._active_model = self.model
+            self.tools.start_session(self.session_id)
+        finally:
+            self._run_lock.release()
 
     def resume_session(self, session_id: str) -> None:
-        if not self.session_store:
-            raise RuntimeError("Session kaydı etkin değil.")
-        data = self.session_store.load(session_id)
-        self.session_id = str(data["session_id"])
-        self.contents = list(data.get("contents", []))[-self.max_history_messages :]
-        self.last_decision = None
-        saved_plan_id = str(data.get("plan_id", "")).strip()
-        loaded_plan = self.plan_store.load() if self.plan_store else None
-        self.current_plan = loaded_plan if loaded_plan and (not saved_plan_id or loaded_plan.id == saved_plan_id) else None
-        saved_model = str(data.get("model", "")).strip()
-        if saved_model:
-            self.model = saved_model
-            self._active_model = saved_model
-            self.model_router.set_default(saved_model)
-        self.tools.start_session(self.session_id)
+        if not self._run_lock.acquire(blocking=False):
+            raise RuntimeError("Aktif görev sürerken oturum devam ettirilemez.")
+        try:
+            if not self.session_store:
+                raise RuntimeError("Session kaydı etkin değil.")
+            data = self.session_store.load(session_id)
+            self.session_id = str(data["session_id"])
+            self.contents = list(data.get("contents", []))[-self.max_history_messages :]
+            self.last_decision = None
+            saved_plan_id = str(data.get("plan_id", "")).strip()
+            loaded_plan = self.plan_store.load() if self.plan_store else None
+            self.current_plan = loaded_plan if loaded_plan and (not saved_plan_id or loaded_plan.id == saved_plan_id) else None
+            saved_model = str(data.get("model", "")).strip()
+            if saved_model:
+                self.model = saved_model
+                self._active_model = saved_model
+                self.model_router.set_default(saved_model)
+            self.tools.start_session(self.session_id)
+        finally:
+            self._run_lock.release()
 
     def _save_session(self) -> None:
-        if self.session_store:
+        if self.session_store and self.memory_mode != "temporary":
             try:
                 self.session_store.save(self.session_id, self._active_model, self.contents, self.current_plan.id if self.current_plan else None)
             except (OSError, ValueError, TypeError):
@@ -425,19 +486,51 @@ class Agent:
     def _finish_plan(self, success: bool) -> None:
         if not self.current_plan:
             return
+        if success and self._turn_errors:
+            self.current_plan.finish(False)
+            self._save_plan()
+            return
         if success:
-            for step in self.current_plan.steps:
-                if step.status in {"pending", "running"}:
-                    self.current_plan.update_step(step.id, "completed")
-        self.current_plan.finish(success)
+            unresolved = any(
+                step.tool is not None
+                and (step.status in {"pending", "running"} or not step.verified)
+                for step in self.current_plan.steps
+            )
+            # A plain model response cannot prove that planned tools ran. Keep
+            # the plan failed instead of silently converting pending work into
+            # completed work. A model's plain response cannot convert pending
+            # tool work into completed work.
+            if not unresolved:
+                for step in self.current_plan.steps:
+                    if step.status in {"pending", "running"}:
+                        self.current_plan.update_step(step.id, "completed")
+            self.current_plan.finish(not unresolved)
+        else:
+            self.current_plan.finish(False)
         self._save_plan()
 
-    def _save_turn(self, user_input: str, answer: str, decision: Decision) -> None:
-        if not self.memory:
+    def _save_turn(self, user_input: str, answer: str, decision: Decision, *, outcome: str = "completed") -> None:
+        if not self.memory or self.memory_mode != "full":
             return
         self.memory.save_conversation(self.session_id, user_input, answer)
         self.memory.save_decision(self.session_id, decision, model=self._active_model, route=self._active_route)
-        self.memory.observe_user_signal(user_input)
+        if self.curator and self.background:
+            data = CuratorInput(
+                user_request=user_input, assistant_answer=answer, outcome=outcome,
+                decision_summary=f"task={decision.task_type}; risk={decision.risk_level}",
+                tool_summary=tuple(decision.selected_tools),
+            )
+            if self.memory.repository is not None:
+                workspace_id = self.memory.repository.workspace_id
+                if self.enable_memory_curator and self.memory_mode == "full":
+                    self.background.submit(lambda: self.curator.curate_safely(
+                        self.client, self._active_model, data,
+                        session_id=self.session_id, workspace_id=workspace_id,
+                    ))
+                else:
+                    self.background.submit(lambda: self.curator.capture_task(
+                        data, session_id=self.session_id, workspace_id=workspace_id,
+                    ))
 
     def _decision_context(self, decision: Decision) -> str:
         tools = ", ".join(decision.selected_tools) or "araç yok"
@@ -460,14 +553,22 @@ class Agent:
         if decision.feedback_signals:
             outcomes = ", ".join(str(item.get("outcome", "unknown")) for item in decision.feedback_signals)
             context += f"\nÖnceki açık kullanıcı geri bildirim sinyalleri (referans): {outcomes}."
-        if self.memory:
+        if self.memory and self.memory_mode not in {"temporary", "disabled"}:
             memory_context = self.memory.context_for(
                 self.contents[-1]["parts"][0].get("text", ""),
                 categories=decision.memory_categories,
+                layers=("L1", "L2", "L3"),
+                scope=self.session_id,
             )
             if memory_context:
                 context += "\n\n" + memory_context
-        if self.profile:
+            conversation_context = self.memory.conversation_context(
+                self.contents[-1]["parts"][0].get("text", ""),
+                scope=self.session_id, limit=3, max_chars=2400,
+            )
+            if conversation_context:
+                context += "\n\n" + conversation_context
+        if self.profile and self.memory_mode not in {"temporary", "disabled"}:
             profile_context = self.profile.context(scope="project")
             if profile_context:
                 context += "\n\n" + profile_context

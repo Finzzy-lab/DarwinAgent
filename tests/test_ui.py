@@ -6,7 +6,9 @@ from io import StringIO
 from pathlib import Path
 from core.decision import DecisionEngine
 
-from ui.cli import analyze_only, choose_saved_or_new, result_lines, show_decision, show_event, show_memory, show_skills, show_startup_dashboard, show_tools
+from prompt_toolkit.document import Document
+
+from ui.cli import COMMAND_COMPLETER, analyze_only, choose_saved_or_new, result_lines, show_decision, show_event, show_memory, show_skills, show_startup_dashboard, show_tools
 from core.config import Settings
 from core.events import AgentEvent
 
@@ -49,6 +51,14 @@ class UiModelSelectionTests(unittest.TestCase):
         output = StringIO()
         with redirect_stdout(output):
             self.assertEqual(analyze_only("testleri çalıştır"), 0)
+
+    def test_slash_command_completer_lists_all_and_filters(self):
+        all_commands = [item.text for item in COMMAND_COMPLETER.get_completions(Document("/"), None)]
+        memory_commands = [item.text for item in COMMAND_COMPLETER.get_completions(Document("/mem"), None)]
+        self.assertGreater(len(all_commands), 10)
+        self.assertTrue(memory_commands)
+        self.assertTrue(all(item.startswith("/mem") for item in memory_commands))
+        self.assertIn("/memory", all_commands)
 
     def test_show_decision_uses_runtime_without_provider_call(self):
         class Runtime:

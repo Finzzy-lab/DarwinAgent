@@ -5,6 +5,9 @@ from .config import Settings
 from .skills import SkillMetadata, SkillProfile, SkillRegistry
 from .decision import Decision, DecisionEngine
 from .memory import LocalMemoryStore
+from .memory_repository import MemoryProposal, MemoryRecord, MemoryRepository
+from .memory_curator import CuratorInput, MemoryCurator
+from .memory_embeddings import LocalEmbeddingIndex
 from .events import AgentEvent, EventSink
 from .provider import Provider
 from .openai_compatible import OpenAICompatibleProvider
@@ -30,4 +33,4 @@ from .background import BackgroundTask, BackgroundTaskManager
 from .git_workflow import GitWorkflow
 from .supervisor import AgentSupervisor, SupervisedTask
 
-__all__ = ["Agent", "Settings", "SkillMetadata", "SkillProfile", "SkillRegistry", "Decision", "DecisionEngine", "LocalMemoryStore", "AgentEvent", "EventSink", "Provider", "OpenAICompatibleProvider", "create_provider", "ApiEntry", "PublicApiCatalog", "AuthorizationError", "SectionAuthorizer", "BrowserUseRunner", "ModelRoute", "ModelRouter", "PlanStep", "TaskPlan", "TaskPlanStore", "CheckpointInfo", "CheckpointStore", "CodeIndex", "Symbol", "SessionStore", "DarwinRuntime", "Preference", "UserProfile", "LearningEngine", "StrategyExperiment", "ExperimentStore", "WorktreeManager", "DarwinSDK", "RunResult", "BenchmarkCase", "BenchmarkResult", "BenchmarkRunner", "MCPBridge", "BackgroundTask", "BackgroundTaskManager", "GitWorkflow", "AgentSupervisor", "SupervisedTask"]
+__all__ = ["Agent", "Settings", "SkillMetadata", "SkillProfile", "SkillRegistry", "Decision", "DecisionEngine", "LocalMemoryStore", "MemoryRepository", "MemoryRecord", "MemoryProposal", "CuratorInput", "MemoryCurator", "LocalEmbeddingIndex", "AgentEvent", "EventSink", "Provider", "OpenAICompatibleProvider", "create_provider", "ApiEntry", "PublicApiCatalog", "AuthorizationError", "SectionAuthorizer", "BrowserUseRunner", "ModelRoute", "ModelRouter", "PlanStep", "TaskPlan", "TaskPlanStore", "CheckpointInfo", "CheckpointStore", "CodeIndex", "Symbol", "SessionStore", "DarwinRuntime", "Preference", "UserProfile", "LearningEngine", "StrategyExperiment", "ExperimentStore", "WorktreeManager", "DarwinSDK", "RunResult", "BenchmarkCase", "BenchmarkResult", "BenchmarkRunner", "MCPBridge", "BackgroundTask", "BackgroundTaskManager", "GitWorkflow", "AgentSupervisor", "SupervisedTask"]

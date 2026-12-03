@@ -32,8 +32,13 @@ from pathlib import Path
 from typing import Any, Iterator
 
 from prompt_toolkit import PromptSession
+from prompt_toolkit.completion import Completer, Completion
+from prompt_toolkit.filters import Condition
+from prompt_toolkit.filters.app import has_focus
 from prompt_toolkit.shortcuts import choice
 from prompt_toolkit.styles import Style as PTStyle
+from prompt_toolkit.layout.containers import FloatContainer, HSplit
+from prompt_toolkit.layout.menus import CompletionsMenu
 from rich import box
 from rich.console import Console, Group
 from rich.live import Live
@@ -61,7 +66,7 @@ from core.provider_factory import create_provider
 from core.runtime import DarwinRuntime
 
 # ───────────────────────────── Ayarlar ──────────────────────────────
-DARWIN_VERSION = "0.7.0"
+DARWIN_VERSION = "0.8.2"
 ACCENT = "#33d6c9"     # ana renk  (agent_cli.py'de turuncuydu; buradan değiştirin)
 ACCENT_2 = "#8a63d2"   # ikincil renk
 
@@ -314,14 +319,14 @@ def render_welcome(settings: Settings, runtime: DarwinRuntime) -> None:
     info.add_column()
     info.add_row("Araçlar", T(f"{len(tools)} · {tool_names}"))
     info.add_row("Skill'ler", T(f"{len(runtime.skill_registry.skills)} · {skills}"))
-    info.add_row("Hafıza", T(f"{sum(runtime.memory.counts().values())} kayıt · local"))
+    info.add_row("Hafıza", T(f"{sum(runtime.memory.counts().values())} kayıt · {getattr(runtime.agent, 'memory_mode', 'full')}"))
     info.add_row("Sandbox", T("açık" if settings.terminal_sandbox else "kapalı"))
 
     tips = Table.grid(padding=(0, 1))
     tips.add_column(style="accent", no_wrap=True)
     tips.add_column()
-    for cmd, desc in ((":help", "komutları göster"), (":plan", "aktif görev planı"),
-                      (":tools", "kullanılabilir araçlar"), (":skills", "indekslenmiş skill'ler"),
+    for cmd, desc in (("/help", "komutları göster"), ("/plan", "aktif görev planı"),
+                      ("/tools", "kullanılabilir araçlar"), ("/skills", "indekslenmiş skill'ler"),
                       ("exit", "çıkış")):
         tips.add_row(cmd, desc)
 
@@ -639,7 +644,7 @@ def configure_section_authorization(settings: Settings, tools: Any, agent: Agent
     if not hmac.compare_digest(entered.encode(), settings.auth_secret.encode()):
         note_err("Yetkilendirme reddedildi.")
         return False
-    ticket = authorizer.issue(agent.session_id, tools.approval_tool_names())
+    ticket = authorizer.issue(agent.session_id, tools.approval_tool_names() + ("memory_write",))
     tools.authorizer = authorizer
     tools.set_section_ticket(agent.session_id, ticket)
     note_ok("Section yetkilendirmesi etkin.")
@@ -683,25 +688,41 @@ def run_doctor_cli(settings: Settings) -> int:
 
 # ───────────────────────────── Komutlar ─────────────────────────────
 COMMAND_HELP: list[tuple[str, str]] = [
-    (":status", "sağlayıcı, model, workspace, hafıza ve izin durumu"),
-    (":model", "modeli değiştir"),
-    (":clear", "yeni section başlat (bağlam ve izinler sıfırlanır)"),
-    (":reload", "skill ve public-API entegrasyonlarını yenile"),
-    (":sessions", "kayıtlı oturumlar"),
-    (":resume <id>", "oturumu sürdür"),
-    (":decision <istek>", "LLM'siz karar analizi"),
-    (":plan", "aktif görev planı"),
-    (":diff [checkpoint]", "checkpoint farkı"),
-    (":rollback <checkpoint>", "checkpoint'e geri dön"),
-    (":memory <sorgu>", "yerel hafıza araması"),
-    (":profile", "öğrenilen tercihler"),
-    (":confirm <id>", "tercihi doğrula"),
-    (":forget <id>", "tercihi unut"),
-    (":evaluations", "görev değerlendirme özeti"),
-    (":experiments", "strateji deneyleri"),
-    (":tools", "kayıtlı araçlar"),
-    (":skills", "indekslenmiş skill'ler"),
-    (":feedback iyi|kötü [not]", "geri bildirim kaydet"),
+    ("/status", "sağlayıcı, model, workspace, hafıza ve izin durumu"),
+    ("/model", "modeli değiştir"),
+    ("/clear", "yeni section başlat (bağlam ve izinler sıfırlanır)"),
+    ("/reload", "skill ve public-API entegrasyonlarını yenile"),
+    ("/sessions", "kayıtlı oturumlar"),
+    ("/resume <id>", "oturumu sürdür"),
+    ("/decision <istek>", "LLM'siz karar analizi"),
+    ("/plan", "aktif görev planı"),
+    ("/diff [checkpoint]", "checkpoint farkı"),
+    ("/rollback <checkpoint>", "checkpoint'e geri dön"),
+    ("/memory <sorgu>", "yerel hafıza araması"),
+    ("/memory-mode [mod]", "memory personalization modunu görüntüle/değiştir"),
+    ("/memory-list", "aktif saved memory kayıtları"),
+    ("/memory-edit <id> <metin>", "saved memory içeriğini düzenle"),
+    ("/memory-suppress <id>", "memory’yi bir daha context’e alma"),
+    ("/memory-unsuppress <id>", "memory kullanımını yeniden aç"),
+    ("/memory-proposals", "bekleyen hafıza adayları"),
+    ("/memory-approve <id>", "hafıza adayını onayla"),
+    ("/memory-reject <id>", "hafıza adayını reddet"),
+    ("/memory-forget <id>", "hafızayı unut"),
+    ("/memory-restore <id>", "hafızayı geri getir"),
+    ("/memory-history <id>", "hafıza geçmişi"),
+    ("/memory-stats", "hafıza istatistikleri"),
+    ("/memory-summary", "hafıza özetini göster"),
+    ("/memory-migrate", "JSONL hafıza migrasyonu"),
+    ("/memory-export <dosya>", "hafıza dışa aktarımı"),
+    ("/memory-import <dosya>", "hafıza içe aktarımı"),
+    ("/profile", "öğrenilen tercihler"),
+    ("/confirm <id>", "tercihi doğrula"),
+    ("/forget <id>", "tercihi unut"),
+    ("/evaluations", "görev değerlendirme özeti"),
+    ("/experiments", "strateji deneyleri"),
+    ("/tools", "kayıtlı araçlar"),
+    ("/skills", "indekslenmiş skill'ler"),
+    ("/feedback iyi|kötü [not]", "geri bildirim kaydet"),
     ("exit", "çıkış"),
 ]
 
@@ -712,6 +733,61 @@ ALIASES = {
     ":metrics": ":evaluations", ":deneyler": ":experiments", ":stratejiler": ":experiments",
     ":araçlar": ":tools", ":görev": ":plan", ":skill'ler": ":skills", ":skilller": ":skills",
 }
+
+class SlashCommandCompleter(Completer):
+    """Show every command after '/' and narrow the menu as text is typed."""
+
+    def __init__(self, commands: list[tuple[str, str]]) -> None:
+        self.commands = tuple((command.split(" ", 1)[0], description) for command, description in commands if command.startswith("/"))
+
+    def get_completions(self, document: Any, complete_event: Any):
+        prefix = document.text_before_cursor
+        if not prefix.startswith("/") or " " in prefix:
+            return
+        lowered = prefix.casefold()
+        for command, description in self.commands:
+            if command.casefold().startswith(lowered):
+                yield Completion(command, start_position=-len(prefix), display=command, display_meta=description)
+
+
+COMMAND_COMPLETER = SlashCommandCompleter(COMMAND_HELP)
+
+
+class DarwinPromptSession(PromptSession):
+    """Prompt session whose completion popup prefers the space above input."""
+
+    def _create_layout(self):
+        layout = super()._create_layout()
+
+        hidden_completion_filter = Condition(lambda: False)
+
+        def tune(container: Any) -> None:
+            if isinstance(container, FloatContainer):
+                for floating in container.floats:
+                    if type(floating.content).__name__ in {"CompletionsMenu", "MultiColumnCompletionsMenu"}:
+                        # The stock menu is a cursor-relative float. Hide it;
+                        # we render one as a normal row above the input box.
+                        from prompt_toolkit.layout.containers import ConditionalContainer
+                        floating.content = ConditionalContainer(floating.content, hidden_completion_filter)
+                    elif floating.ycursor:
+                        floating.allow_cover_cursor = True
+                    tune(floating.content)
+            get_children = getattr(container, "get_children", None)
+            if callable(get_children):
+                for child in get_children():
+                    tune(child)
+
+        tune(layout.container)
+        # A conditional row is physically above the input box. It has zero
+        # height when no completion is active, so deleting `/` restores the
+        # exact original chat layout instead of leaving a spacer behind.
+        layout.container = HSplit(
+            [
+                CompletionsMenu(max_height=8, extra_filter=has_focus(self.default_buffer)),
+                layout.container,
+            ]
+        )
+        return layout
 
 
 class Shell:
@@ -725,6 +801,15 @@ class Shell:
             ":clear": self.cmd_clear, ":reload": self.cmd_reload, ":sessions": self.cmd_sessions,
             ":resume": self.cmd_resume, ":decision": self.cmd_decision, ":plan": self.cmd_plan,
             ":diff": self.cmd_diff, ":rollback": self.cmd_rollback, ":memory": self.cmd_memory,
+            ":memory-mode": self.cmd_memory_mode,
+            ":memory-list": self.cmd_memory_list, ":memory-edit": self.cmd_memory_edit,
+            ":memory-suppress": self.cmd_memory_suppress, ":memory-unsuppress": self.cmd_memory_unsuppress,
+            ":memory-proposals": self.cmd_memory_proposals, ":memory-approve": self.cmd_memory_approve,
+            ":memory-reject": self.cmd_memory_reject, ":memory-forget": self.cmd_memory_forget,
+            ":memory-restore": self.cmd_memory_restore, ":memory-history": self.cmd_memory_history,
+            ":memory-stats": self.cmd_memory_stats, ":memory-migrate": self.cmd_memory_migrate,
+            ":memory-summary": self.cmd_memory_summary,
+            ":memory-export": self.cmd_memory_export, ":memory-import": self.cmd_memory_import,
             ":profile": self.cmd_profile, ":confirm": self.cmd_confirm, ":forget": self.cmd_forget,
             ":evaluations": self.cmd_evaluations, ":experiments": self.cmd_experiments,
             ":tools": self.cmd_tools, ":skills": self.cmd_skills, ":feedback": self.cmd_feedback,
@@ -739,10 +824,14 @@ class Shell:
 
         head, _, arg = raw.partition(" ")
         cmd = head.lower()
-        if cmd.startswith("/"):  # agent_cli.py alışkanlığı: /help == :help
+        if cmd.startswith("/"):  # /help ve eski :help biçimi birlikte çalışır
             slash = ":" + cmd[1:]
             if ALIASES.get(slash, slash) in self.handlers:
                 cmd = slash
+            elif raw.startswith("/"):
+                # Partial slash input belongs to the autocomplete menu, not
+                # to the model as a natural-language task.
+                return "ok"
         cmd = ALIASES.get(cmd, cmd)
 
         if not cmd.startswith(":"):
@@ -880,6 +969,109 @@ class Shell:
             return note_dim("Kullanım: :memory <sorgu>")
         context = self.runtime.memory.context_for(arg)
         console.print(panel("Hafıza", T(context)) if context else T("Yerel hafızada eşleşen kayıt bulunamadı.", "dim"))
+
+    def cmd_memory_mode(self, arg: str, raw: str) -> None:
+        if not arg:
+            note_dim(f"Memory modu: {self.runtime.memory_settings()['memory_mode']}")
+            return
+        try:
+            mode = self.runtime.set_memory_mode(arg)
+            note_ok(f"Memory modu: {mode['memory_mode']}")
+        except ValueError as exc:
+            note_dim(f"{exc}. Geçerli modlar: full, reference-only, temporary, disabled")
+
+    def cmd_memory_list(self, arg: str, raw: str) -> None:
+        values = self.runtime.list_memories(status="active")
+        if not values:
+            return note_dim("Aktif saved memory bulunamadı.")
+        table = data_table("ID", "Başlık", "İçerik", "Kapsam", "Güncellendi")
+        for item in values:
+            table.add_row(
+                T(str(item["id"])[:8]), T(str(item["title"])[:32]),
+                T(str(item["content"])[:60]), T(str(item["scope_type"])),
+                T(str(item["updated_at"])[:19], "dim"),
+            )
+        console.print(panel("Saved memories", table))
+
+    def cmd_memory_edit(self, arg: str, raw: str) -> None:
+        parts = arg.split(maxsplit=1)
+        if len(parts) != 2:
+            return note_dim("Kullanım: :memory-edit <memory-id> <yeni içerik>")
+        item = self.runtime.update_memory(parts[0], content=parts[1])
+        note_ok(f"Saved memory güncellendi: {str(item['id'])[:8]}")
+
+    def cmd_memory_suppress(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-suppress <memory-id>")
+        self.runtime.suppress_memory(arg)
+        note_ok("Memory artık context retrieval’ına alınmayacak; kaynak ve geçmiş korundu.")
+
+    def cmd_memory_unsuppress(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-unsuppress <memory-id>")
+        self.runtime.unsuppress_memory(arg)
+        note_ok("Memory context retrieval’ına yeniden açıldı.")
+
+    def cmd_memory_proposals(self, arg: str, raw: str) -> None:
+        values = self.runtime.list_memory_proposals()
+        if not values:
+            return note_dim("Bekleyen hafıza adayı yok.")
+        t = data_table("ID", "Başlık", "Kapsam", "Güven", "Kaynak")
+        for item in values:
+            t.add_row(T(str(item["id"])[:8]), T(str(item["title"])), T(str(item["scope_type"])),
+                      T(f"{float(item['confidence']):.2f}"), T(str(item["reason"])[:45], "dim"))
+        console.print(panel("Hafıza adayları", t))
+
+    def cmd_memory_approve(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-approve <proposal-id>")
+        item = self.runtime.approve_memory_proposal(arg)
+        note_ok(f"Hafıza aktif edildi: {str(item['id'])[:8]}")
+
+    def cmd_memory_reject(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-reject <proposal-id>")
+        self.runtime.reject_memory_proposal(arg)
+        note_ok("Hafıza adayı reddedildi.")
+
+    def cmd_memory_forget(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-forget <memory-id>")
+        self.runtime.forget_memory(arg)
+        note_ok("Hafıza unutuldu; audit kaydı korundu.")
+
+    def cmd_memory_restore(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-restore <memory-id>")
+        self.runtime.restore_memory(arg)
+        note_ok("Hafıza geri getirildi.")
+
+    def cmd_memory_history(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-history <memory-id>")
+        console.print(Syntax(json.dumps(self.runtime.memory_history(arg), ensure_ascii=False, indent=2), "json"))
+
+    def cmd_memory_stats(self, arg: str, raw: str) -> None:
+        console.print(Syntax(json.dumps(self.runtime.memory_stats(), ensure_ascii=False, indent=2), "json"))
+
+    def cmd_memory_summary(self, arg: str, raw: str) -> None:
+        console.print(Syntax(json.dumps(self.runtime.memory_summary(), ensure_ascii=False, indent=2), "json"))
+
+    def cmd_memory_migrate(self, arg: str, raw: str) -> None:
+        result = self.runtime.migrate_memory()
+        note_ok(f"Memory migrasyonu: {result}")
+
+    def cmd_memory_export(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-export <dosya>")
+        target = self.runtime.export_memory(arg)
+        note_ok(f"Memory export oluşturuldu: {target}")
+
+    def cmd_memory_import(self, arg: str, raw: str) -> None:
+        if not arg:
+            return note_dim("Kullanım: :memory-import <dosya>")
+        result = self.runtime.import_memory(arg)
+        note_ok(f"Memory import: {result}")
 
     def cmd_profile(self, arg: str, raw: str) -> None:
         values = self.runtime.profile.list()
@@ -1079,6 +1271,7 @@ def main() -> int:
     )
     ui.bind(runtime)
     if not configure_section_authorization(settings, runtime.tools, runtime.agent):
+        runtime.close()
         return 1
 
     render_welcome(settings, runtime)
@@ -1095,11 +1288,17 @@ def main() -> int:
         except (ModuleNotFoundError, RuntimeError) as exc:
             if isinstance(exc, ModuleNotFoundError):
                 note_err("Web modülü kurulu değil. Proje kökünde ./install.sh çalıştırın veya pip install -e '.[web]' kullanın.")
+                runtime.close()
                 return 1
             note_err(str(exc))
+            runtime.close()
             return 1
-    session = PromptSession(style=PT_STYLE)
-    interrupt_guard = InterruptExitGuard()
+    session = DarwinPromptSession(
+        style=PT_STYLE,
+        completer=COMMAND_COMPLETER,
+        complete_while_typing=True,
+        reserve_space_for_menu=0,
+    )
     pending = args.prompt
     one_shot = pending is not None
 
@@ -1110,7 +1309,6 @@ def main() -> int:
                 console.print(Rule(style="muted"))
                 raw = session.prompt(
                     [("class:prompt", "❯ ")],
-                    placeholder=[("class:placeholder", "bir görev yaz · :help")],
                 ).strip()
             else:
                 raw, pending = pending.strip(), None
@@ -1118,10 +1316,9 @@ def main() -> int:
             note_dim("\nGörüşürüz 👋")
             break
         except KeyboardInterrupt:
-            if interrupt_guard.press():
-                note_dim("Görüşürüz 👋")
-                break
-            continue
+            # Prompt boşta iken tek Ctrl+C uygulamadan çıkar.
+            note_dim("Görüşürüz 👋")
+            break
 
         if not raw:
             continue
@@ -1133,13 +1330,15 @@ def main() -> int:
             try:
                 shell.run_turn(raw)
             except KeyboardInterrupt:
-                if interrupt_guard.press():
-                    note_dim("Görüşürüz 👋")
-                    break
+                # Aktif agent turunda Ctrl+C yalnızca o turu iptal eder;
+                # kullanıcı tekrar Ctrl+C yapmak zorunda kalmaz.
+                runtime.cancel_task()
+                note_warn("Aktif görev iptal edildi.")
         if one_shot:
             break
     if web_server is not None:
         web_server.stop()
+    runtime.close()
     return 0
 
 

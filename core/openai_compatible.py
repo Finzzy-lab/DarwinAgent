@@ -7,11 +7,12 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import threading
 from typing import Any, Callable
 
 from .gemini import GeminiError, ModelInfo
 from .config import validate_model_id
-from .retry import with_retry
+from .retry import RetryCancelled, with_retry
 from .provider_errors import ProviderHTTPError
 from .rate_limiter import RateLimiter
 
@@ -27,6 +28,35 @@ class OpenAICompatibleProvider:
         self.timeout = timeout
         self.retry_attempts = retry_attempts
         self.rate_limiter = rate_limiter or RateLimiter()
+        self._cancel_event: threading.Event | None = None
+        self._response_lock = threading.Lock()
+        self._active_response: Any = None
+
+    def set_cancel_event(self, event: threading.Event) -> None:
+        self._cancel_event = event
+
+    def cancel(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        with self._response_lock:
+            response = self._active_response
+        if response is not None:
+            response.close()
+
+    def _open_response(self, request: urllib.request.Request) -> Any:
+        response = urllib.request.urlopen(request, timeout=self.timeout)
+        with self._response_lock:
+            self._active_response = response
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            response.close()
+            self._clear_response(response)
+            raise RetryCancelled()
+        return response
+
+    def _clear_response(self, response: Any) -> None:
+        with self._response_lock:
+            if self._active_response is response:
+                self._active_response = None
 
     def _request(self, path: str, method: str = "GET", payload: dict[str, Any] | None = None) -> dict[str, Any]:
         headers = {"Content-Type": "application/json"}
@@ -39,13 +69,16 @@ class OpenAICompatibleProvider:
             method=method,
         )
         def operation() -> dict[str, Any]:
-            self.rate_limiter.wait()
-            response = urllib.request.urlopen(request, timeout=self.timeout)
-            with response:
-                return json.loads(response.read().decode("utf-8"))
+            self.rate_limiter.wait(self._cancel_event)
+            response = self._open_response(request)
+            try:
+                with response:
+                    return json.loads(response.read().decode("utf-8"))
+            finally:
+                self._clear_response(response)
 
         try:
-            return with_retry(operation, self.retry_attempts)
+            return with_retry(operation, self.retry_attempts, cancel_event=self._cancel_event)
         except (urllib.error.HTTPError, urllib.error.URLError) as exc:
             if isinstance(exc, urllib.error.HTTPError):
                 try:
@@ -196,32 +229,36 @@ class OpenAICompatibleProvider:
         text_parts: list[str] = []
         tool_calls: dict[int, dict[str, str]] = {}
         try:
-            self.rate_limiter.wait()
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                for raw_line in response:
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if not line or not line.startswith("data:"):
-                        continue
-                    data = line[5:].strip()
-                    if data == "[DONE]":
-                        break
-                    try:
-                        chunk = json.loads(data)
-                    except json.JSONDecodeError:
-                        continue
-                    delta = ((chunk.get("choices") or [{}])[0].get("delta") or {})
-                    text = str(delta.get("content") or "")
-                    if text:
-                        text_parts.append(text)
-                        if on_text:
-                            on_text(text)
-                    for item in delta.get("tool_calls", []) or []:
-                        index = int(item.get("index", 0))
-                        current = tool_calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
-                        current["id"] += str(item.get("id", ""))
-                        function = item.get("function") or {}
-                        current["name"] += str(function.get("name", ""))
-                        current["arguments"] += str(function.get("arguments", ""))
+            self.rate_limiter.wait(self._cancel_event)
+            response = self._open_response(request)
+            try:
+                with response:
+                    for raw_line in response:
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        data = line[5:].strip()
+                        if data == "[DONE]":
+                            break
+                        try:
+                            chunk = json.loads(data)
+                        except json.JSONDecodeError:
+                            continue
+                        delta = ((chunk.get("choices") or [{}])[0].get("delta") or {})
+                        text = str(delta.get("content") or "")
+                        if text:
+                            text_parts.append(text)
+                            if on_text:
+                                on_text(text)
+                        for item in delta.get("tool_calls", []) or []:
+                            index = int(item.get("index", 0))
+                            current = tool_calls.setdefault(index, {"id": "", "name": "", "arguments": ""})
+                            current["id"] += str(item.get("id", ""))
+                            function = item.get("function") or {}
+                            current["name"] += str(function.get("name", ""))
+                            current["arguments"] += str(function.get("arguments", ""))
+            finally:
+                self._clear_response(response)
         except urllib.error.HTTPError as exc:
             detail = exc.read().decode("utf-8", errors="replace")
             exc.close()

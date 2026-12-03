@@ -35,10 +35,13 @@ class ApprovalBroker:
         self.timeout = timeout
         self._pending: dict[str, ApprovalRequest] = {}
         self._lock = threading.RLock()
+        self._closed = False
 
     def request(self, summary: str) -> bool:
         request = ApprovalRequest(secrets.token_urlsafe(12), summary, threading.Event())
         with self._lock:
+            if self._closed:
+                return False
             self._pending[request.request_id] = request
         self.bus.emit_from_dict("approval_requested", {
             "request_id": request.request_id,
@@ -61,6 +64,15 @@ class ApprovalBroker:
             "approved": bool(approved),
         })
         return True
+
+    def close(self) -> None:
+        """Release all waiters so server shutdown cannot leave tool calls blocked."""
+        with self._lock:
+            self._closed = True
+            pending = tuple(self._pending.values())
+            for request in pending:
+                request.approved = False
+                request.event.set()
 
 
 class WebServer:
@@ -104,6 +116,8 @@ class WebServer:
             future = self._active_future
             if future is None or future.done():
                 return False
+            if future.cancel():
+                return True
             cancel = getattr(self.runtime, "cancel_task", None)
             if callable(cancel):
                 cancel()
@@ -112,12 +126,12 @@ class WebServer:
     def start(self) -> str:
         try:
             import uvicorn
-            from fastapi import FastAPI, WebSocketDisconnect
+            from fastapi import Body, FastAPI, WebSocketDisconnect
             from fastapi.responses import FileResponse, JSONResponse
         except ImportError as exc:
             raise RuntimeError("Web modu için 'pip install -e .[web]' çalıştırılmalı.") from exc
 
-        app = FastAPI(title="Darwin-Agent Web UI", version="0.7.0")
+        app = FastAPI(title="Darwin-Agent Web UI", version="0.8.2")
         static_dir = Path(__file__).with_name("static")
 
         def valid_token(value: str | None) -> bool:
@@ -136,7 +150,130 @@ class WebServer:
                 "model": self.runtime.model,
                 "provider": self.runtime.settings.provider,
                 "workspace": str(self.runtime.settings.workspace),
+                "memory_mode": getattr(self.runtime.agent, "memory_mode", "full"),
             })
+
+        @app.get("/api/memory/proposals")
+        async def memory_proposals(token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(self.runtime.list_memory_proposals())
+
+        @app.get("/api/memory/settings")
+        async def memory_settings(token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(self.runtime.memory_settings())
+
+        @app.put("/api/memory/settings")
+        async def memory_settings_update(payload: dict[str, Any] = Body(default={}), token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.set_memory_mode(str(payload.get("memory_mode", ""))))
+            except ValueError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+
+        @app.get("/api/memory")
+        async def memory_list(status: str = "active", q: str = "", token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                values = self.runtime.search_memory(q) if q.strip() else self.runtime.list_memories(status=status)
+                return JSONResponse(values)
+            except (KeyError, ValueError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+
+        @app.get("/api/memory/search")
+        async def memory_search(q: str = "", token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(self.runtime.search_memory(q))
+
+        @app.get("/api/memory/stats")
+        async def memory_stats(token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(self.runtime.memory_stats())
+
+        @app.get("/api/memory/summary")
+        async def memory_summary(token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(self.runtime.memory_summary())
+
+        @app.post("/api/memory/proposals/{proposal_id}/approve")
+        async def memory_approve(proposal_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.approve_memory_proposal(proposal_id))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+
+        @app.post("/api/memory/proposals/{proposal_id}/reject")
+        async def memory_reject(proposal_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.reject_memory_proposal(proposal_id))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+
+        @app.post("/api/memory/{memory_id}/forget")
+        async def memory_forget(memory_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.forget_memory(memory_id))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+
+        @app.post("/api/memory/{memory_id}/restore")
+        async def memory_restore(memory_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.restore_memory(memory_id))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+
+        @app.post("/api/memory/{memory_id}/suppress")
+        async def memory_suppress(memory_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.suppress_memory(memory_id))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+
+        @app.post("/api/memory/{memory_id}/unsuppress")
+        async def memory_unsuppress(memory_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.unsuppress_memory(memory_id))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+
+        @app.patch("/api/memory/{memory_id}")
+        async def memory_edit(memory_id: str, payload: dict[str, Any] = Body(default={}), token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            try:
+                return JSONResponse(self.runtime.update_memory(
+                    memory_id, title=payload.get("title"), content=payload.get("content"),
+                ))
+            except PermissionError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=403)
+            except (KeyError, ValueError) as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+
+        @app.get("/api/memory/{memory_id}/history")
+        async def memory_history(memory_id: str, token: str | None = None) -> JSONResponse:
+            if not valid_token(token):
+                return JSONResponse({"error": "unauthorized"}, status_code=401)
+            return JSONResponse(self.runtime.memory_history(memory_id))
 
         @app.websocket("/ws")
         async def websocket(websocket: FastAPIWebSocket) -> None:
@@ -190,6 +327,23 @@ class WebServer:
         return f"http://{self.host}:{self.port}/?token={self.token}"
 
     def stop(self) -> None:
+        self.approvals.close()
+        with self._prompt_lock:
+            active = self._active_future
+            self._active_future = None
+        if active is not None and not active.done():
+            cancel = getattr(self.runtime, "cancel_task", None)
+            if callable(cancel):
+                cancel()
         if self._server is not None:
             self._server.should_exit = True
+        if self._thread is not None and self._thread.is_alive() and self._thread is not threading.current_thread():
+            self._thread.join(timeout=5)
+        self._thread = None
         self._executor.shutdown(wait=False, cancel_futures=True)
+
+    def __enter__(self) -> "WebServer":
+        return self
+
+    def __exit__(self, exc_type: object, exc_value: object, traceback: object) -> None:
+        self.stop()

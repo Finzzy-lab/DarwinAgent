@@ -98,6 +98,22 @@ class ConfigTests(unittest.TestCase):
             self.assertEqual(settings.model_routes["kodlama"], "coding-model")
             self.assertEqual(settings.model_routes["araştırma"], "research-model")
 
+    def test_memory_mode_is_bounded_and_defaults_to_full(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ", {"DARWIN_PROVIDER": "openai-compatible", "DARWIN_PROVIDER_API_KEY": "", "DARWIN_MEMORY_MODE": "temporary"}, clear=False
+        ):
+            self.assertEqual(Settings.from_environment(Path(directory)).memory_mode, "temporary")
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ", {"DARWIN_PROVIDER": "openai-compatible", "DARWIN_PROVIDER_API_KEY": "", "DARWIN_MEMORY_MODE": "invalid"}, clear=False
+        ):
+            self.assertEqual(Settings.from_environment(Path(directory)).memory_mode, "full")
+
+    def test_provider_memory_curator_flag_loads_from_environment(self):
+        with tempfile.TemporaryDirectory() as directory, patch.dict(
+            "os.environ", {"DARWIN_PROVIDER": "openai-compatible", "DARWIN_PROVIDER_API_KEY": "", "DARWIN_MEMORY_CURATOR": "1"}, clear=False
+        ):
+            self.assertTrue(Settings.from_environment(Path(directory)).memory_curator)
+
     def test_loaded_dotenv_is_restricted_on_posix(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / ".env"

@@ -1,10 +1,39 @@
-# Darwin-Agent v0.7.0
-
+# Darwin-Agent v0.8.2
 Kodlama odaklı, model sağlayıcısından bağımsız kişisel AI agent.
+
+Geliştirme fazları ve doğrulama kapıları için [Darwin geliştirme rotasına](DARWIN_ROADMAP.md) bakın.
 
 Darwin; agent loop, dosya/terminal araçları, dinamik LLM model seçimi, yerel
 katmanlı hafıza, skill routing ve güvenlik izinleriyle çalışır. İlk arayüz CLI,
 çekirdek ise [core/runtime.py](core/runtime.py) içindeki `DarwinRuntime` facade’ıdır.
+
+Memory davranışı `DARWIN_MEMORY_MODE` ile seçilebilir: `full` okur ve yazar,
+`reference-only` yalnızca mevcut memory’leri okur, `temporary` memory ve session
+kaydını kapatır, `disabled` ise memory personalization’ını tamamen kapatır.
+Memory retrieval, uygun olduğunda lexical ve yerel embedding skorlarını birlikte
+kullanır; aynı kapsam ve başlık altında çelişen aktif kayıtlar context’te işaretlenir.
+İsteğe bağlı provider curator’ı etkinleştirmek için `DARWIN_MEMORY_CURATOR=1`
+kullanılabilir; curator yalnızca onay bekleyen proposal üretir.
+Web UI ve CLI üzerinden aktif saved memory’ler listelenebilir, düzenlenebilir,
+unutulabilir ve version/source geçmişi incelenebilir.
+Bir memory için “bir daha kullanma” suppression’ı uygulanabilir; bu işlem
+memory kaynağını ve geçmişini silmeden retrieval’dan çıkarır.
+İlgili geçmiş konuşmalar da sınırlı ve redacted referanslar olarak kullanılabilir;
+temporary/disabled modları bu geçmiş bağlamını kullanmaz.
+Memory modu çalışma sırasında CLI’de `/memory-mode`, Web UI’daki Memory modu
+seçicisi veya Web API üzerinden değiştirilebilir.
+`temporary` dışındaki mod seçimleri workspace’in `.darwin/memory_mode.json`
+dosyasına güvenli biçimde kalıcılaştırılır.
+“Bunu hatırla”, “şunu unutma” ve “remember this” ifadeleri explicit memory
+proposal’ına dönüştürülür; proje bağlamı varsa workspace scope kullanılır.
+“Bunu unut”, “bir daha kullanma” ve “forget this” ifadeleri eşleşen memory’leri
+kaynak/geçmişi koruyarak retrieval’dan çıkarır.
+Web UI pending memory önerilerini onaylama ve reddetme akışını da gösterir.
+`/memory-summary` ve `/api/memory/summary` aktif memory’leri kategori, scope,
+confidence ve pending/suppressed sayaçlarıyla özetler.
+Retrieval sıralaması artık güncellik sinyalini de confidence, importance ve
+scope ağırlıklarıyla birlikte kullanır.
+Web memory paneli proposal ve summary verilerini canlı olarak yeniler.
 
 Darwin aynı zamanda kontrollü kişiselleştirme altyapısına sahiptir. Açık kullanıcı
 tercihlerini ve proje sinyallerini `.darwin/profile` altında saklar; görev sonuçlarını
@@ -34,9 +63,9 @@ Provider çağrıları isteğe bağlı minimum aralıkla hızlandırılır/sın�
 429 kota hataları yeniden denenir, 400 geçersiz istekleri yeniden denenmez. Route
 modeli başarısız olduğunda `DARWIN_MODEL_FALLBACKS` basamakları ve varsayılan model
 sırayla denenir.
-Agent döngüsünde `discover_tools`, `update_plan`, `reflect` ve `finish_task` kontrol
-araçları bulunur; `finish_task` kanıt ve tamamlanmış plan adımı olmadan başarılı
-bitirişe izin vermez. Tool argümanları bozuksa hata modele gözlem olarak döndürülür.
+Agent döngüsünde `discover_tools`, `update_plan` ve `reflect` kontrol araçları
+bulunur. Agent, araç sonuçları ve tamamlanmış plan adımlarına göre normal model
+yanıtında görevi kapatır; tool argümanları bozuksa hata modele gözlem olarak döndürülür.
 Onaylar araç adına değil, normalize edilmiş argümanlara göre oturum içinde önbelleğe
 alınır.
 Headless kullanım için `core.sdk.DarwinSDK`, araç entegrasyonu için transport-neutral
@@ -104,6 +133,48 @@ Kişiselleştirme ve kontrollü self-improvement tasarımı için
 
 ```bash
 python3 -m unittest discover -s tests -q
+```
+
+## Sürümleme
+
+Patch sürümünü artırıp çalışma ağacındaki değişiklikleri aynı Git commit’ine
+almak için:
+
+```bash
+python3 scripts/release_version.py --summary "Değişiklik özeti" --commit-all
+```
+
+Commit öncesi test, derleme ve diff kapılarını da çalıştırmak için:
+
+```bash
+python3 scripts/release_version.py --summary "Değişiklik özeti" --verify --commit-all
+```
+
+Yalnızca sürüm metadata’sını güncellemek, commit’i daha sonra inceleyerek
+oluşturmak istersen `--commit-all` olmadan çalıştırabilirsin.
+
+Minor sürüme geçerken patch otomatik olarak sıfırlanır:
+
+```bash
+python3 scripts/release_version.py --minor --summary "Yeni geliştirme serisi" --verify --commit-all
+```
+
+Yalnızca sürümle ilgili dosyaları stage edip commit etmek için komuta
+`--commit` eklenebilir. Aynı release içindeki tüm kod ve test değişikliklerini
+de commit etmek için `--commit-all` kullanılır. Script GitHub’a push yapmaz.
+
+Mevcut sürüm metadata’sını değiştirmeden doğrulamak için:
+
+```bash
+python3 scripts/release_version.py --check
+```
+
+Commit edilmiş sürümü GitHub’a göndermek için önce dry-run, sonra açık onaylı
+push kullanılır. Script repository oluşturmaz ve çalışma ağacı kirliyse durur:
+
+```bash
+python3 scripts/github_push.py --dry-run
+python3 scripts/github_push.py --confirm
 ```
 
 İsteğe bağlı dayanıklılık ayarları: `DARWIN_MIN_REQUEST_INTERVAL` (saniye),

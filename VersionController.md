@@ -17,6 +17,387 @@ ve CLI içindeki sürüm değeri birlikte güncellenmelidir.
 
 ## Sürüm geçmişi
 
+### v0.8.2 — Release metadata update
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.8.1 — add safe GitHub push workflow
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.8.0 — start Darwin 0.8 development series
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.68 — remove unstable finish_task control tool
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.67 — fix false-success agent completion
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.66 — prevent false success after tool errors
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.65 — add pre-commit release verification
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.64 — validate metadata before release commit
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.63 — clarify one-command minor release
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.62 — clarify one-command Git release workflow
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.61 — add provider stream cancellation integration tests
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.60 — document Darwin development roadmap
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.59 — verify cancelled response cleanup
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.58 — clear cancelled provider responses
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.57 — close active provider streams on cancellation
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.56 — make provider retry cancellation cooperative
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.55 — guard closed runtime memory facade
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.54 — harden background task lifecycle
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.53 — make cancellation race-safe
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.52 — guard closed runtime operations
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.51 — protect session mutations during active turns
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.50 — release pending web approvals on shutdown
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.49 — serialize concurrent agent turns
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.48 — Curator outcome regresyon testi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.47 — Curator görev sonucu semantiği
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.46 — Commit-all çıktı düzeltmesi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.45 — Release commit kapsam seçenekleri
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.44 — WebServer yaşam döngüsü ve görev iptali
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.43 — SDK RunResult geriye dönük uyumluluğu
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.42 — SDK doğrulanmış görev sonucu sözleşmesi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.41 — Headless SDK görev ve session kontrolü
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.40 — Alt memory ve profile symlink savunması
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.39 — Headless SDK kaynak kapanış sözleşmesi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.38 — Private root izinlerinin atomik sertleştirilmesi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.37 — Private workspace kökü symlink izolasyonu
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.36 — Session symlink erişimi güvenliği
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.35 — Atomic release preflight doğrulaması
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.34 — Terminal ortamı credential izolasyonu
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.33 — CI bağımlılık kurulumunun düzeltilmesi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.32 — CLI runtime kaynaklarının güvenli kapanışı
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.31 — Runtime kaynak yaşam döngüsü ve kapanış desteği
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.30 — Symlink tabanlı dosya erişimi güvenliği
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.29 — Sürüm metadata doğrulama modu
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.28 — Plan doğrulama güvenliği
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.27 — Sürüm metadata drift düzeltmesi
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.26 — Release script altyapısı
+
+- Sürüm metadata'sı release scripti ile senkronlandı.
+
+
+### v0.7.25 — Live Web memory dashboard
+
+- Web UI proposal ve memory summary verilerini 5 saniyelik bounded polling ile yeniliyor.
+- Memory işlemlerinden sonra active/suppressed/pending sayaçları senkron kalıyor.
+- Live dashboard davranışı sürüm metadata’sına eklendi.
+
+### v0.7.24 — Freshness-aware memory retrieval
+
+- Lexical retrieval güncellik sinyalini relevance skoruna dahil ediyor.
+- Embedding retrieval semantic, lexical ve freshness skorlarını hibrit kullanıyor.
+- Güncellik sinyali confidence, importance ve scope ağırlıklarının yerine geçmiyor.
+- Freshness skorunun sınırları ve sıralama davranışı test edildi.
+
+### v0.7.23 — Deterministic Memory Summary
+
+- Aktif memory kayıtları kategori ve scope bilgileriyle özetleniyor.
+- Summary içinde active, suppressed ve pending sayaçları gösteriliyor.
+- CLI, Web API ve SDK üzerinden memory summary erişimi eklendi.
+- Summary gruplama ve sayaç davranışı test edildi.
+
+### v0.7.22 — Web memory proposal review
+
+- Web UI’da pending memory proposal’ları listeleniyor.
+- Kullanıcı öneriyi onaylayabiliyor veya reddedebiliyor.
+- Onay sonrası saved memory listesi, ret sonrası proposal listesi otomatik yenileniyor.
+- Memory proposal yönetim yüzeyi için sürüm metadata’sı güncellendi.
+
+### v0.7.21 — Explicit forget and do-not-use directives
+
+- “Bunu unut”, “bir daha kullanma” ve “forget this” ifadeleri agent turn başında algılanıyor.
+- Belirsiz “bunu unut” ifadeleri önceki kullanıcı mesajına göre eşleşme arıyor.
+- Eşleşen memory’ler silinmeden suppression’a alınıyor; eşleşme yoksa hiçbir kayıt değişmiyor.
+- Açık forget directive suppression testi eklendi.
+
+### v0.7.20 — Explicit remember signal detection
+
+- “Bunu hatırla”, “şunu unutma” ve “remember this” ifadeleri deterministic curator tarafından tanınıyor.
+- Açık memory sinyalleri doğrudan aktif kayda değil, pending proposal’a dönüştürülüyor.
+- Proje/repo bağlamı workspace scope’a, genel ifadeler global scope’a alınıyor.
+- Türkçe açık hatırlama ve scope davranışı için test eklendi.
+
+### v0.7.19 — Persistent memory personalization settings
+
+- `full`, `reference-only` ve `disabled` memory modları workspace bazında kalıcılaştırılıyor.
+- `temporary` modu yalnızca mevcut runtime’da geçerli; kalıcı ayarı değiştirmiyor.
+- Runtime yeniden başlatıldığında son kalıcı memory modu geri yükleniyor.
+- Atomik yazım ve restart persistence testi eklendi.
+
+### v0.7.18 — Runtime memory settings
+
+- Memory modu çalışma sırasında `full`, `reference-only`, `temporary` ve `disabled` arasında değiştirilebilir.
+- CLI’ye `/memory-mode` komutu eklendi.
+- Web UI ve Web API’ye memory settings okuma/güncelleme yüzeyi eklendi.
+- SDK ve Runtime üzerinden memory ayarı kontrol edilebilir.
+
+### v0.7.17 — Reference chat history retrieval
+
+- L0 konuşma kayıtlarından sorguyla ilgili geçmiş referansları bounded biçimde agent context’ine ekleniyor.
+- Geçmiş konuşma referansları redacted, sınırlı ve talimat olmayan veri olarak işaretleniyor.
+- Temporary ve disabled memory modlarında geçmiş konuşma referansı kullanılmıyor.
+- Conversation reference retrieval için test eklendi.
+
+### v0.7.16 — Memory kaynak görünürlüğü ve suppression
+
+- Memory history artık source session ve source record kimliklerini de döndürüyor.
+- Kullanıcı bir memory’yi silmeden retrieval’dan çıkarabiliyor (`suppress`).
+- CLI ve Web UI’da “bir daha kullanma”, kaynak/geçmiş ve suppression yönetimi eklendi.
+- Suppression schema migration ve lifecycle testleri eklendi.
+
+### v0.7.15 — Saved Memories yönetim yüzeyi
+
+- Aktif memory kayıtları repository, Runtime, SDK, CLI ve Web API üzerinden listelenebilir.
+- Memory içeriği version history korunarak düzenlenebilir.
+- Web UI’ya saved memory arama, düzenleme, unutma ve history bağlantıları eklendi.
+- CLI’ye `:memory-list` ve `:memory-edit` komutları eklendi.
+
+### v0.7.14 — Provider destekli bounded memory curator
+
+- Agent turn sonrasında isteğe bağlı provider curator arka planda çalışıyor.
+- Curator JSON çıktısı proposal olarak kalıyor; doğrudan aktif memory’ye yazılmıyor.
+- Global/workspace/session scope kimlikleri runtime tarafından normalize ediliyor.
+- Provider hatası veya bozuk proposal ana görevi etkilemiyor; deterministic fallback korunuyor.
+- Özellik `DARWIN_MEMORY_CURATOR=1` ile etkinleştiriliyor.
+
+### v0.7.13 — Hibrit memory retrieval ve çelişki görünürlüğü
+
+- Embedding araması artık lexical ön-eleme nedeniyle anlamsal olarak ilgili kayıtları kaçırmıyor.
+- Retrieval aday havuzu scope, confidence, expiration ve lifecycle kurallarını ortak kullanıyor.
+- Aynı başlık ve kapsam altında çelişen aktif memory kayıtları model context’inde açıkça işaretleniyor.
+- Hibrit sıralama ve aktif memory conflict davranışı için testler eklendi.
+
+### v0.7.12 — Session memory modes ve temporary chat izolasyonu
+
+- `DARWIN_MEMORY_MODE` ile `full`, `reference-only`, `temporary` ve `disabled` modları eklendi.
+- `reference-only` mevcut memory’leri okuyabilir fakat yeni memory yazmaz.
+- `temporary` modu profile, memory retrieval, curator ve session persistence yazımını kapatır; `disabled` memory personalization’ını tamamen kapatır.
+- Memory modu runtime agent akışına ve `.env.example` yapılandırmasına bağlandı.
+
+### v0.7.11 — Tek kaynaklı saved memory ve tercih supersede yaşam döngüsü
+
+- Runtime içindeki kullanıcı/proje tercihleri artık SQLite memory repository üzerinden yönetiliyor.
+- Eski `profile.json` kayıtları ilk açılışta repository’ye taşınıyor; JSON profil geriye dönük uyumluluk aynası olarak korunuyor.
+- Değişen tercihler eski kaydı silmek yerine `superseded` yapıp yeni aktif memory oluşturuyor.
+- Profile forget işlemi aynı memory audit/version lifecycle’ına bağlandı.
+
+### v0.7.10 — Üst completion menüsü ve tek Ctrl+C davranışı
+
+- Slash command listesi input kutusunun üstünde geçici satır olarak açılır; input silinince layout normale döner.
+- Aktif görev Ctrl+C ile iptal edilir, boş prompt’ta tek Ctrl+C Darwin’dan çıkar.
+
+### v0.7.9 — Transient completion overlay
+
+- Komut listesi artık kalıcı layout satırı değil; yalnız `/` aktifken input kutusunun üstünde görünen geçici overlay olarak çalışıyor.
+
+### v0.7.8 — Completion menüsünü input kutusunun üstüne alma
+
+- Stok cursor-relative completion float’ı devre dışı bırakıldı; komut listesi artık input kutusunun üstünde normal layout satırı olarak açılıyor.
+
+### v0.7.7 — Completion menüsünü prompt üstüne taşıma
+
+- Slash command completion popup’ı terminalin altında boş alan bırakmadan prompt üstünde açılacak şekilde ayarlandı.
+
+### v0.7.6 — Autocomplete boş alan düzeltmesi
+
+- Prompt Toolkit’in autocomplete menüsü kapalıyken rezerve ettiği boş satırlar kaldırıldı.
+
+### v0.7.5 — Prompt satırı hizalama düzeltmesi
+
+- Gereksiz `bir görev yaz · /help` placeholder metni kaldırıldı; slash autocomplete korunuyor.
+
+### v0.7.4 — Otomatik kullanıcı hafızası ve slash command autocomplete
+
+- Kullanıcının açıkça söylediği ad, konum, meslek ve ilgi bilgileri onaysız profile kaydedilir.
+- `/` ile başlayan komutlar için tüm komutları gösteren ve yazdıkça filtreleyen autocomplete eklendi.
+- Eski `:` komut biçimi geriye dönük uyumluluk için korunur.
+
+### v0.7.3 — Doğrulanmamış bilgi memory testi
+
+- Gerçek bilgi görünümündeki sahte bir fact’in approval öncesi gizli kaldığı ve approval sonrası yalnızca referans olarak hatırlandığı test edildi.
+
+### v0.7.2 — Memory lifecycle integration testi
+
+- Proposal, approval, scope izolasyonu, forget/restore ve audit/version geçmişini kapsayan memory integration testi eklendi.
+
+### v0.7.1 — Kontrollü SQLite memory katmanı
+
+- SQLite repository, L0-L3 scope modeli, proposal/approval lifecycle, audit ve version history eklendi.
+- JSONL migration/fallback, curator, lexical/opsiyonel lokal embedding retrieval ve memory authorization eklendi.
+- CLI, Web, MCP ve SDK memory API’leri ile export/import akışları eklendi.
+- `157` testlik doğrulama tabanı yeşil durumda.
+
 ### v0.7.0 — Dayanıklılık, doğrulanabilir ReAct ve görünür tool çıktıları
 
 - Provider rate limiting, 429 retry/backoff ve HTTP durumlarına göre açıklanmış hata çıktıları eklendi.

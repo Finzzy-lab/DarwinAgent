@@ -2,9 +2,9 @@
 
 ## Sürüm
 
-Mevcut sürüm: **0.5.13**. Kurulum sihirbazı tamamlanana kadar sürüm 0.5.x
-aralığında tutulacak; bundan sonraki anlamlı kod güncellemelerinde patch sürümü
-artırılacak. Darwin’ın kullanıcı arayüzü CLI’dır; ayrı GUI geliştirilmeyecek.
+Mevcut sürüm: **0.8.2**.
+sürümü artırılacak. Darwin’ın kullanıcı arayüzü CLI’dır; ayrı GUI
+geliştirilmeyecek.
 
 ## Amaç
 

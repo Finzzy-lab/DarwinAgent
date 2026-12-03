@@ -22,6 +22,20 @@ class SessionStoreTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 store.load("../outside")
 
+    def test_symlink_session_file_is_rejected(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            store = SessionStore(root)
+            store.save("safe", "model", [])
+            outside = root / "outside.json"
+            outside.write_text('{"contents": []}', encoding="utf-8")
+            session_path = root / ".darwin" / "sessions" / "linked.json"
+            session_path.symlink_to(outside)
+
+            with self.assertRaises(ValueError):
+                store.load("linked")
+            self.assertNotIn("linked", {item["session_id"] for item in store.list()})
+
 
 if __name__ == "__main__":
     unittest.main()

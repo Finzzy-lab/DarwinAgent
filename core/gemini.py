@@ -7,10 +7,11 @@ import re
 import urllib.error
 import urllib.parse
 import urllib.request
+import threading
 from dataclasses import dataclass
 from typing import Any, Callable
 
-from .retry import with_retry
+from .retry import RetryCancelled, with_retry
 from .config import validate_model_id
 from .provider_errors import ProviderHTTPError
 from .rate_limiter import RateLimiter
@@ -49,6 +50,35 @@ class GeminiClient:
         self.timeout = timeout
         self.retry_attempts = retry_attempts
         self.rate_limiter = rate_limiter or RateLimiter()
+        self._cancel_event: threading.Event | None = None
+        self._response_lock = threading.Lock()
+        self._active_response: Any = None
+
+    def set_cancel_event(self, event: threading.Event) -> None:
+        self._cancel_event = event
+
+    def cancel(self) -> None:
+        if self._cancel_event is not None:
+            self._cancel_event.set()
+        with self._response_lock:
+            response = self._active_response
+        if response is not None:
+            response.close()
+
+    def _open_response(self, request: urllib.request.Request) -> Any:
+        response = urllib.request.urlopen(request, timeout=self.timeout)
+        with self._response_lock:
+            self._active_response = response
+        if self._cancel_event is not None and self._cancel_event.is_set():
+            response.close()
+            self._clear_response(response)
+            raise RetryCancelled()
+        return response
+
+    def _clear_response(self, response: Any) -> None:
+        with self._response_lock:
+            if self._active_response is response:
+                self._active_response = None
 
     def _request(self, url: str, method: str = "GET", payload: dict[str, Any] | None = None, query_params: dict[str, str] | None = None) -> dict[str, Any]:
         query = urllib.parse.urlencode({"key": self.api_key, **(query_params or {})})
@@ -59,13 +89,16 @@ class GeminiClient:
             method=method,
         )
         def operation() -> dict[str, Any]:
-            self.rate_limiter.wait()
-            response = urllib.request.urlopen(request, timeout=self.timeout)
-            with response:
-                return json.loads(response.read().decode("utf-8"))
+            self.rate_limiter.wait(self._cancel_event)
+            response = self._open_response(request)
+            try:
+                with response:
+                    return json.loads(response.read().decode("utf-8"))
+            finally:
+                self._clear_response(response)
 
         try:
-            return with_retry(operation, self.retry_attempts)
+            return with_retry(operation, self.retry_attempts, cancel_event=self._cancel_event)
         except urllib.error.HTTPError as exc:
             try:
                 detail = exc.read().decode("utf-8", errors="replace")
@@ -164,39 +197,43 @@ class GeminiClient:
             method="POST",
         )
         def operation() -> tuple[dict[str, Any], list[str]]:
-            self.rate_limiter.wait()
+            self.rate_limiter.wait(self._cancel_event)
             parts: list[dict[str, Any]] = []
             candidate_meta: dict[str, Any] = {}
             emitted: list[str] = []
-            with urllib.request.urlopen(request, timeout=self.timeout) as response:
-                for raw_line in response:
-                    line = raw_line.decode("utf-8", errors="replace").strip()
-                    if not line or not line.startswith("data:"):
-                        continue
-                    try:
-                        chunk = json.loads(line[5:].strip())
-                    except json.JSONDecodeError:
-                        continue
-                    candidate = (chunk.get("candidates") or [{}])[0]
-                    candidate_meta.update({key: value for key, value in candidate.items() if key != "content"})
-                    for part in candidate.get("content", {}).get("parts", []):
-                        if part.get("text"):
-                            text = str(part["text"])
-                            emitted.append(text)
-                            existing = next((item for item in parts if "text" in item), None)
-                            if existing is None:
-                                parts.append({"text": text})
-                            else:
-                                existing["text"] += text
-                        elif part.get("functionCall"):
-                            # Gemini 3 attaches the encrypted thoughtSignature
-                            # to the same Part. The complete model part must be
-                            # replayed verbatim on the next tool-result turn.
-                            parts.append(dict(part))
-            return {"candidates": [{"content": {"parts": parts}, **candidate_meta}]}, emitted
+            response = self._open_response(request)
+            try:
+                with response:
+                    for raw_line in response:
+                        line = raw_line.decode("utf-8", errors="replace").strip()
+                        if not line or not line.startswith("data:"):
+                            continue
+                        try:
+                            chunk = json.loads(line[5:].strip())
+                        except json.JSONDecodeError:
+                            continue
+                        candidate = (chunk.get("candidates") or [{}])[0]
+                        candidate_meta.update({key: value for key, value in candidate.items() if key != "content"})
+                        for part in candidate.get("content", {}).get("parts", []):
+                            if part.get("text"):
+                                text = str(part["text"])
+                                emitted.append(text)
+                                existing = next((item for item in parts if "text" in item), None)
+                                if existing is None:
+                                    parts.append({"text": text})
+                                else:
+                                    existing["text"] += text
+                            elif part.get("functionCall"):
+                                # Gemini 3 attaches the encrypted thoughtSignature
+                                # to the same Part. The complete model part must be
+                                # replayed verbatim on the next tool-result turn.
+                                parts.append(dict(part))
+                    return {"candidates": [{"content": {"parts": parts}, **candidate_meta}]}, emitted
+            finally:
+                self._clear_response(response)
 
         try:
-            result, emitted = with_retry(operation, self.retry_attempts)
+            result, emitted = with_retry(operation, self.retry_attempts, cancel_event=self._cancel_event)
             if on_text:
                 for text in emitted:
                     on_text(text)

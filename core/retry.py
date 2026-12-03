@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+import threading
 import urllib.error
 from datetime import datetime, timezone
 from email.utils import parsedate_to_datetime
@@ -13,6 +14,10 @@ from typing import Callable, TypeVar
 
 T = TypeVar("T")
 DEFAULT_RATE_LIMIT_DELAY = 60.0
+
+
+class RetryCancelled(RuntimeError):
+    """Raised when a caller cancels a retryable provider operation."""
 
 
 def is_transient(exc: BaseException) -> bool:
@@ -78,14 +83,24 @@ def retry_delay(exc: BaseException, attempt: int, base_delay: float = 0.5, defau
     return max(fallback, max(0.0, float(default_rate_limit_delay)) * (2 ** max(0, attempt)))
 
 
-def with_retry(operation: Callable[[], T], attempts: int = 2, base_delay: float = 0.5, sleep: Callable[[float], None] = time.sleep, default_rate_limit_delay: float = DEFAULT_RATE_LIMIT_DELAY) -> T:
+def with_retry(operation: Callable[[], T], attempts: int = 2, base_delay: float = 0.5,
+               sleep: Callable[[float], None] = time.sleep,
+               default_rate_limit_delay: float = DEFAULT_RATE_LIMIT_DELAY,
+               cancel_event: threading.Event | None = None) -> T:
     """Run an operation and retry only network/rate-limit/server failures."""
     attempts = max(0, int(attempts))
     for attempt in range(attempts + 1):
+        if cancel_event is not None and cancel_event.is_set():
+            raise RetryCancelled()
         try:
             return operation()
         except Exception as exc:
             if attempt >= attempts or not is_transient(exc):
                 raise
-            sleep(retry_delay(exc, attempt, base_delay, default_rate_limit_delay))
+            delay = retry_delay(exc, attempt, base_delay, default_rate_limit_delay)
+            if cancel_event is not None:
+                if cancel_event.wait(delay):
+                    raise RetryCancelled()
+            else:
+                sleep(delay)
     raise RuntimeError("retry operation did not return")  # pragma: no cover

@@ -2,7 +2,7 @@
   "name": "darwin-agent",
   "displayName": "Darwin Agent",
   "description": "Darwin coding agent for VS Code",
-  "version": "0.7.0",
+  "version": "0.8.2",
   "publisher": "finzzy",
   "engines": { "vscode": ">=1.85.0" },
   "categories": ["Other", "Programming Languages"],

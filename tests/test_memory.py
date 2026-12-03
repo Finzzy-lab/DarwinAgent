@@ -20,6 +20,13 @@ class LocalMemoryStoreTests(unittest.TestCase):
             self.assertEqual(stat.S_IMODE(root.stat().st_mode), 0o700)
             self.assertEqual(stat.S_IMODE((root / "user").stat().st_mode), 0o700)
 
+    def test_memory_rejects_symlinked_private_parent(self):
+        with tempfile.TemporaryDirectory() as directory, tempfile.TemporaryDirectory() as outside:
+            workspace = Path(directory)
+            (workspace / ".darwin").symlink_to(Path(outside), target_is_directory=True)
+            with self.assertRaises(ValueError):
+                LocalMemoryStore(workspace / ".darwin" / "memory")
+
     def test_writes_conversation_and_keeps_categories(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -45,6 +52,32 @@ class LocalMemoryStoreTests(unittest.TestCase):
             self.assertEqual(matches[0]["layer"], "L2")
             self.assertIn("Rich", store.context_for("Python projesi"))
             self.assertIn("hatırla", store.context_for("Python projesi hatırla"))
+
+    def test_conversation_reference_context_is_bounded_and_redacted(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = LocalMemoryStore(Path(directory))
+            store.save_conversation("session-1", "Python projesindeki test yaklaşımını hatırla", "Önce unittest çalıştırılır.")
+            context = store.conversation_context("Python test yaklaşımı", scope="session-2")
+            self.assertIn("Geçmiş konuşmalardan ilgili referanslar", context)
+            self.assertIn("unittest", context)
+            self.assertLessEqual(len(context), 2400)
+
+    def test_explicit_forget_directive_suppresses_matching_memory(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = LocalMemoryStore(Path(directory))
+            store.save_user_fact("Kullanıcı Python sever", importance=4)
+            matches = store.suppress_matches("Kullanıcı Python sever", scope="session-1")
+            self.assertEqual(len(matches), 1)
+            self.assertEqual(store.search_memory("Python sever"), [])
+
+    def test_memory_summary_groups_active_records_and_counts_pending(self):
+        with tempfile.TemporaryDirectory() as directory:
+            store = LocalMemoryStore(Path(directory))
+            store.save_user_fact("Kullanıcı Python sever")
+            summary = store.memory_summary()
+            self.assertEqual(summary["active"], 1)
+            self.assertIn("user", summary["categories"])
+            self.assertIn("Kullanıcı Python sever", summary["categories"]["user"][0]["content"])
 
     def test_equal_relevance_prefers_newer_record(self):
         with tempfile.TemporaryDirectory() as directory:

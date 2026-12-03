@@ -43,6 +43,11 @@ def run_doctor(settings: Settings) -> tuple[Diagnostic, ...]:
         checks.append(Diagnostic("hafıza izinleri", modes == [0o700, 0o700], f".darwin={modes[0]:04o}, memory={modes[1]:04o}"))
     else:
         checks.append(Diagnostic("hafıza", memory.root.is_dir(), str(memory.root)))
+    memory_stats = memory.memory_stats()
+    checks.append(Diagnostic(
+        "hafıza veritabanı", (memory.root / "memory.db").is_file(),
+        f"SQLite total={memory_stats['total']}, active={memory_stats['active']}, pending={memory_stats['pending']}",
+    ))
 
     if settings.terminal_sandbox:
         available = shutil.which("bwrap") is not None

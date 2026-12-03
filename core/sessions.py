@@ -9,6 +9,8 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
+from .paths import private_workspace_root
+
 
 class SessionStore:
     MAX_SESSIONS = 100
@@ -17,9 +19,11 @@ class SessionStore:
 
     def __init__(self, workspace: Path) -> None:
         self.workspace = workspace.resolve()
-        self.root = self.workspace / ".darwin" / "sessions"
+        self.root = private_workspace_root(self.workspace) / "sessions"
 
     def _ensure_root(self) -> None:
+        if self.root.exists() and self.root.is_symlink():
+            raise ValueError("Session dizini symlink olamaz.")
         self.root.mkdir(parents=True, exist_ok=True)
         if os.name == "posix":
             self.root.chmod(0o700)
@@ -39,6 +43,8 @@ class SessionStore:
         if len(encoded.encode("utf-8")) > self.MAX_BYTES:
             raise ValueError("Session bağlamı güvenli boyut sınırını aşıyor.")
         target = self.root / f"{session_id}.json"
+        if target.exists() and target.is_symlink():
+            raise ValueError("Session dosyası symlink olamaz.")
         temporary: str | None = None
         try:
             with tempfile.NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.root, prefix=".session.", delete=False) as stream:
@@ -62,6 +68,8 @@ class SessionStore:
         if not session_id or Path(session_id).name != session_id:
             raise ValueError("Geçersiz session kimliği.")
         path = self.root / f"{session_id}.json"
+        if path.is_symlink():
+            raise ValueError("Session dosyası symlink olamaz.")
         if not path.is_file():
             raise FileNotFoundError(f"Session bulunamadı: {session_id}")
         data = json.loads(path.read_text(encoding="utf-8"))
@@ -74,6 +82,8 @@ class SessionStore:
             return []
         result: list[dict[str, str]] = []
         for path in sorted(self.root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)[: self.MAX_SESSIONS]:
+            if path.is_symlink():
+                continue
             try:
                 data = json.loads(path.read_text(encoding="utf-8"))
                 result.append({
@@ -88,6 +98,8 @@ class SessionStore:
     def _trim(self) -> None:
         files = sorted(self.root.glob("*.json"), key=lambda item: item.stat().st_mtime, reverse=True)
         for path in files[self.MAX_SESSIONS :]:
+            if path.is_symlink():
+                continue
             try:
                 path.unlink()
             except OSError:

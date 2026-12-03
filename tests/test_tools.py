@@ -33,17 +33,25 @@ class PermissionPolicyTests(unittest.TestCase):
 
     def test_terminal_does_not_inherit_secret_environment(self):
         previous = os.environ.get("DARWIN_TEST_API_KEY")
+        previous_aws = os.environ.get("AWS_ACCESS_KEY_ID")
         os.environ["DARWIN_TEST_API_KEY"] = "must-not-leak"
+        os.environ["AWS_ACCESS_KEY_ID"] = "aws-must-not-leak"
         try:
             with tempfile.TemporaryDirectory() as directory:
                 registry = ToolRegistry(Path(directory), lambda _: True, terminal_sandbox=False)
                 result = registry.execute("run_terminal", {"command": "env"})
             self.assertNotIn("must-not-leak", result.get("result", ""))
+            self.assertNotIn("aws-must-not-leak", result.get("result", ""))
+            self.assertIn("HOME=/tmp", result.get("result", ""))
         finally:
             if previous is None:
                 os.environ.pop("DARWIN_TEST_API_KEY", None)
             else:
                 os.environ["DARWIN_TEST_API_KEY"] = previous
+            if previous_aws is None:
+                os.environ.pop("AWS_ACCESS_KEY_ID", None)
+            else:
+                os.environ["AWS_ACCESS_KEY_ID"] = previous_aws
 
     def test_tool_outputs_redact_credential_like_values(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -114,6 +122,22 @@ class PermissionPolicyTests(unittest.TestCase):
             registry.execute("edit_file", {"path": "atomic.txt", "old": "first", "new": "second"})
             self.assertEqual((root / "atomic.txt").read_text(encoding="utf-8"), "second")
             self.assertEqual(list(root.glob(".atomic.txt.*")), [])
+
+    def test_file_tools_reject_symlink_paths_even_inside_workspace(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            target = root / "real"
+            target.mkdir()
+            (target / "data.txt").write_text("private", encoding="utf-8")
+            (root / "alias").symlink_to(target, target_is_directory=True)
+            registry = ToolRegistry(root, lambda _: True, terminal_sandbox=False)
+
+            read_result = registry.execute("read_file", {"path": "alias/data.txt"})
+            write_result = registry.execute("write_file", {"path": "alias/new.txt", "content": "x"})
+
+            self.assertIn("error", read_result)
+            self.assertIn("error", write_result)
+            self.assertFalse((target / "new.txt").exists())
 
     def test_atomic_edit_preserves_existing_mode(self):
         with tempfile.TemporaryDirectory() as directory:

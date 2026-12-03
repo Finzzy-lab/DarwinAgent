@@ -19,6 +19,17 @@ class BackgroundTests(unittest.TestCase):
         finally:
             manager.shutdown()
 
+    def test_submit_after_shutdown_is_rejected(self):
+        manager = BackgroundTaskManager(1)
+        manager.shutdown()
+        with self.assertRaisesRegex(RuntimeError, "kapalı"):
+            manager.submit(lambda: "never")
+
+    def test_shutdown_is_idempotent(self):
+        manager = BackgroundTaskManager(1)
+        manager.shutdown()
+        manager.shutdown()
+
 
 if __name__ == "__main__":
     unittest.main()

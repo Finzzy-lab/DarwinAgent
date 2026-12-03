@@ -1,12 +1,67 @@
 import unittest
+import threading
 from unittest.mock import patch
 from urllib.error import HTTPError
 from io import BytesIO
 
 from core.gemini import GeminiClient
+from core.retry import RetryCancelled
 
 
 class GeminiCatalogTests(unittest.TestCase):
+    def test_cancel_closes_a_blocking_stream(self):
+        client = GeminiClient("test-key", retry_attempts=0)
+
+        class Response:
+            def __init__(self):
+                self.started = threading.Event()
+                self.release = threading.Event()
+
+            def __enter__(self): return self
+            def __exit__(self, *args): return None
+            def close(self): self.release.set()
+            def __iter__(self):
+                self.started.set()
+                self.release.wait(timeout=2)
+                return
+                yield  # pragma: no cover
+
+        response = Response()
+        errors = []
+
+        def run():
+            try:
+                client.generate_stream("gemini-test", [], [])
+            except Exception as exc:  # pragma: no cover - should not be needed
+                errors.append(exc)
+
+        with patch("urllib.request.urlopen", return_value=response):
+            worker = threading.Thread(target=run)
+            worker.start()
+            self.assertTrue(response.started.wait(timeout=2))
+            client.cancel()
+            worker.join(timeout=1)
+        self.assertFalse(worker.is_alive())
+        self.assertEqual(errors, [])
+        self.assertIsNone(client._active_response)
+
+    def test_cancelled_response_is_closed_and_untracked(self):
+        client = GeminiClient("test-key", retry_attempts=0)
+        event = threading.Event()
+        event.set()
+        client.set_cancel_event(event)
+
+        class Response:
+            def close(self):
+                self.closed = True
+
+        response = Response()
+        with patch("urllib.request.urlopen", return_value=response):
+            with self.assertRaises(RetryCancelled):
+                client._open_response(object())
+        self.assertTrue(response.closed)
+        self.assertIsNone(client._active_response)
+
     def test_catalog_paginates_and_keeps_only_text_llms(self):
         client = GeminiClient("test-key", retry_attempts=0)
         pages = [

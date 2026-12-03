@@ -1,4 +1,5 @@
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 
@@ -8,6 +9,7 @@ from core.decision import DecisionEngine
 from core.skills import SkillRegistry
 from core.memory import LocalMemoryStore
 from core.model_router import ModelRouter
+from core.retry import RetryCancelled
 
 
 class FakeProvider:
@@ -80,6 +82,117 @@ class RouteFallbackProvider:
 
 
 class AgentTests(unittest.TestCase):
+    def test_invalid_write_cannot_be_reported_as_successful_completion(self):
+        class FalseSuccessProvider:
+            def __init__(self):
+                self.calls = 0
+
+            def generate(self, model, contents, declarations, **kwargs):
+                self.calls += 1
+                if self.calls == 1:
+                    return {"candidates": [{"content": {"parts": [{"functionCall": {
+                        "name": "update_plan", "args": {"steps": [
+                            {"id": "create", "title": "Dosyayı oluştur", "tool": "write_file", "status": "in_progress"},
+                            {"id": "verify", "title": "Sonucu doğrula", "status": "todo"},
+                        ]}
+                    }}]}}]}
+                if self.calls == 2:
+                    return {"candidates": [{"content": {"parts": [{"functionCall": {
+                        "name": "write_file", "args": {"path": "simbik_hesap_makinesi.py", "content": "print('x')"}
+                    }}]}}]}
+                return {"candidates": [{"content": {"parts": [{"text": "Dosya yazılamadı; işlem başarısız."}]}}]}
+
+        with tempfile.TemporaryDirectory() as directory:
+            provider = FalseSuccessProvider()
+            agent = Agent(provider, "model", ToolRegistry(Path(directory), lambda _: True))
+            answer = agent.run("Şimbik hesap makinesi tasarla")
+
+            self.assertIn("yazılamadı", answer)
+            self.assertIsNotNone(agent.current_plan)
+            self.assertEqual(agent.current_plan.status, "failed")
+            self.assertFalse((Path(directory) / "simbik_hesap_makinesi.py").exists())
+
+    def test_overlapping_turns_are_rejected_without_corrupting_state(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        class SlowProvider(FakeProvider):
+            def generate(self, *args, **kwargs):
+                entered.set()
+                release.wait(timeout=2)
+                return super().generate(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(SlowProvider(), "model", ToolRegistry(Path(directory), lambda _: True))
+            errors = []
+
+            def run_first_turn():
+                try:
+                    agent.run("ilk görev")
+                except Exception as exc:  # pragma: no cover - assertion below captures it
+                    errors.append(exc)
+
+            worker = threading.Thread(target=run_first_turn)
+            worker.start()
+            self.assertTrue(entered.wait(timeout=2))
+            with self.assertRaisesRegex(RuntimeError, "aktif bir görev"):
+                agent.run("çakışan görev")
+            release.set()
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
+            self.assertEqual(errors, [])
+            self.assertEqual(agent.contents[-2]["parts"][0]["text"], "ilk görev")
+
+    def test_session_mutations_are_rejected_during_active_turn(self):
+        entered = threading.Event()
+        release = threading.Event()
+
+        class SlowProvider(FakeProvider):
+            def generate(self, *args, **kwargs):
+                entered.set()
+                release.wait(timeout=2)
+                return super().generate(*args, **kwargs)
+
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(SlowProvider(), "model", ToolRegistry(Path(directory), lambda _: True))
+            worker = threading.Thread(target=lambda: agent.run("aktif görev"))
+            worker.start()
+            self.assertTrue(entered.wait(timeout=2))
+            with self.assertRaisesRegex(RuntimeError, "oturum sıfırlanamaz"):
+                agent.reset_session()
+            with self.assertRaisesRegex(RuntimeError, "oturum devam ettirilemez"):
+                agent.resume_session("başka-oturum")
+            release.set()
+            worker.join(timeout=2)
+            self.assertFalse(worker.is_alive())
+
+    def test_curator_receives_failed_outcome_for_failed_turn(self):
+        class CapturingCurator:
+            def __init__(self):
+                self.data = None
+
+            def capture_task(self, data, **kwargs):
+                self.data = data
+                return []
+
+        class InlineBackground:
+            @staticmethod
+            def submit(operation):
+                return operation()
+
+        with tempfile.TemporaryDirectory() as directory:
+            memory = LocalMemoryStore(Path(directory) / ".darwin" / "memory")
+            curator = CapturingCurator()
+            agent = Agent(
+                FakeProvider(), "model", ToolRegistry(Path(directory), lambda _: True),
+                memory=memory, curator=curator, background=InlineBackground(),
+            )
+            decision = agent.decision_engine.analyze("selam")
+            agent._save_turn("selam", "başarısız", decision, outcome="failed")
+
+            self.assertIsNotNone(curator.data)
+            self.assertEqual(curator.data.outcome, "failed")
+
     def test_active_turn_can_be_cancelled_cooperatively(self):
         class CancellingProvider(FakeProvider):
             def __init__(self):
@@ -96,6 +209,31 @@ class AgentTests(unittest.TestCase):
             provider.agent = agent
             answer = agent.run("uzun görevi başlat")
             self.assertIn("durduruldu", answer)
+
+    def test_cancel_before_a_turn_does_not_leak_into_next_turn(self):
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(FakeProvider(), "model", ToolRegistry(Path(directory), lambda _: True))
+            agent.request_cancel()
+            self.assertEqual(agent.run("normal görev"), "tamam")
+
+    def test_provider_retry_cancellation_finishes_as_cancelled(self):
+        class CancelledProvider(FakeProvider):
+            def __init__(self):
+                super().__init__()
+                self.agent = None
+
+            def set_cancel_event(self, event):
+                self.cancel_event = event
+
+            def generate(self, *args, **kwargs):
+                self.agent.request_cancel()
+                raise RetryCancelled()
+
+        with tempfile.TemporaryDirectory() as directory:
+            provider = CancelledProvider()
+            agent = Agent(provider, "model", ToolRegistry(Path(directory), lambda _: True))
+            provider.agent = agent
+            self.assertIn("durduruldu", agent.run("retry bekleyen görev"))
 
     def test_research_turn_enables_grounding_automatically(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -188,8 +326,18 @@ class AgentTests(unittest.TestCase):
             self.assertEqual(provider.declarations[0][:3], ["read_file", "edit_file", "write_file"])
             self.assertEqual(
                 provider.declarations[0][3:],
-                ["discover_tools", "update_plan", "reflect", "finish_task"],
+                ["discover_tools", "update_plan", "reflect"],
             )
+
+    def test_plain_answer_does_not_complete_unexecuted_plan_steps(self):
+        with tempfile.TemporaryDirectory() as directory:
+            agent = Agent(FakeProvider(), "model", ToolRegistry(Path(directory), lambda _: True))
+            answer = agent.run("testleri çalıştır")
+
+            self.assertEqual(answer, "tamam")
+            self.assertIsNotNone(agent.current_plan)
+            self.assertEqual(agent.current_plan.status, "failed")
+            self.assertTrue(any(step.status == "pending" for step in agent.current_plan.steps))
 
     def test_malformed_tool_arguments_are_returned_to_model(self):
         class BrokenArgsProvider:

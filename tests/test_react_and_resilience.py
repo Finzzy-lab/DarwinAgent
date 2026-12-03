@@ -24,14 +24,12 @@ class ReActProvider:
                 "name": "read_file", "args": {"path": "input.txt"}
             }}]}}]}
         if self.calls == 3:
-            return {"candidates": [{"content": {"parts": [{"functionCall": {
-                "name": "finish_task", "args": {"summary": "Tamamlandı", "success": True, "evidence": ["Plan güncellendi"]}
-            }}]}}]}
+            return {"candidates": [{"content": {"parts": [{"text": "Tamamlandı; dosya okundu ve plan adımı doğrulandı."}]}}]}
         return {"candidates": [{"content": {"parts": [{"text": "beklenmeyen"}]}}]}
 
 
 class ReActTests(unittest.TestCase):
-    def test_finish_task_requires_completed_plan(self):
+    def test_plain_completion_requires_completed_plan(self):
         with tempfile.TemporaryDirectory() as directory:
             agent = Agent(ReActProvider(), "model", ToolRegistry(Path(directory), lambda _: True))
             (Path(directory) / "input.txt").write_text("ok", encoding="utf-8")

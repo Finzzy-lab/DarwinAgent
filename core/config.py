@@ -99,6 +99,8 @@ class Settings:
     model_fallbacks: tuple[str, ...] = ()
     skill_paths: tuple[Path, ...] = ()
     config_path: Path | None = None
+    memory_mode: str = "full"
+    memory_curator: bool = False
 
     @classmethod
     def from_environment(cls, workspace: Path | None = None, require_api_key: bool = True) -> "Settings":
@@ -173,6 +175,9 @@ class Settings:
                     model_routes[task] = validate_model_id(route)
                 except ValueError:
                     continue
+        memory_mode = os.getenv("DARWIN_MEMORY_MODE", "full").strip().lower()
+        if memory_mode not in {"full", "reference-only", "temporary", "disabled"}:
+            memory_mode = "full"
         return cls(
             api_key=api_key,
             workspace=workspace,
@@ -198,4 +203,6 @@ class Settings:
             model_fallbacks=model_fallbacks,
             skill_paths=skill_paths,
             config_path=config_path,
+            memory_mode=memory_mode,
+            memory_curator=os.getenv("DARWIN_MEMORY_CURATOR", "0").lower() in {"1", "true", "yes", "on"},
         )
